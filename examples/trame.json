@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "modules": [
+    { "source": "budget.trame" },
+    { "source": "geometry.trame" },
+    { "source": "settings.trame" }
+  ]
+}

@@ -1,6 +1,7 @@
 name: Trame
 on:
   push:
+    branches: ["**"]
   pull_request:
 permissions:
   contents: read
@@ -27,7 +28,16 @@ jobs:
         run: |
           t=target/release/trame
           dir="$RUNNER_TEMP/trame-demo"
+          "$t" --version
+          "$t" doctor
           "$t" init "$dir"
+          "$t" validate "$dir"
+          "$t" validate examples --native
+          "$t" native examples/budget.trame frame "$dir/frame" --static
+          test "$(env -i PATH= "$dir/frame" 12000 4300)" = 7700
+          test "$(env -i PATH= "$dir/frame" 100 101)" = none
+          "$t" hotspots examples/budget.trame frame 20 12000 4300
+          "$t" profile "$dir/main.trame" retained 65539 adaptive
           "$t" build "$dir/main.trame" examples/settings.trame
           "$t" verify "$dir/main.trame" "$dir/cases.json"
           "$t" replay "$dir/main.trame" "$dir/cases.json"

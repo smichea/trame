@@ -48,3 +48,4 @@ pub fn save(path: &std::path::Path, data: &[u8]) -> Result<()> {
 pub mod assistant;
 pub mod native;
 pub mod objects;
+pub mod validation;

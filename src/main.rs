@@ -25,6 +25,8 @@ const HELP: &str = concat!("Trame ",env!("CARGO_PKG_VERSION"),"
 
   trame compare PAIRS MAX_PCT -- BASE [ARG ...] --vs CANDIDATE [ARG ...]
 
+  trame doctor                             Report installed tools and built features
+  trame validate DIRECTORY [--native]      Check project, replay and native results
   trame init NEW_DIRECTORY                 Create a runnable project
   trame native SOURCE ENTRY OUTPUT [--static]   Build a standalone executable
   trame objects SOURCE [FUNCTION]          Compile changed native objects only
@@ -153,6 +155,17 @@ fn main() -> Result<()> {
                 trame::kernel::execute(&module(file)?, name, mode, None, pairs)?
             );
         }
+        ("doctor", []) => println!(
+            "{}",
+            serde_json::to_string_pretty(&trame::validation::doctor())?
+        ),
+        ("validate", [dir, rest @ ..]) if rest.is_empty() || rest == ["--native"] => println!(
+            "{}",
+            serde_json::to_string_pretty(&trame::validation::validate(
+                Path::new(dir),
+                !rest.is_empty()
+            )?)?
+        ),
         ("init", [dir]) => trame::project::init(Path::new(dir))?,
         ("native", [source, name, out, rest @ ..]) if rest.is_empty() || rest == ["--static"] => {
             println!(

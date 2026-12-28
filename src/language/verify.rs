@@ -329,3 +329,16 @@ impl Program {
         ))
     }
 }
+
+impl Replay {
+    pub(crate) fn calls(&self) -> impl Iterator<Item = (&str, &[String], &str)> {
+        self.observations.iter().filter_map(|row| match row {
+            Observation::Call {
+                name,
+                inputs,
+                output,
+            } => Some((name.as_str(), inputs.as_slice(), output.as_str())),
+            _ => None,
+        })
+    }
+}

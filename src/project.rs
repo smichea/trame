@@ -16,7 +16,14 @@ pub fn init(path: &Path) -> Result<()> {
         include_str!("../examples/geometry.trame"),
     )?;
     fs::write(path.join(".gitignore"), ".trame/\n")?;
-    println!("trame verify {}", path.join("main.trame").display());
+    let (_, cases) = Program::parse(include_str!("../examples/geometry.trame"))?.verify(false)?;
+    fs::write(path.join("golden.json"), serde_json::to_vec_pretty(&cases)?)?;
+    let project = json!({"version":1,"modules":[{"source":"main.trame","replay":"golden.json"}]});
+    fs::write(
+        path.join("trame.json"),
+        serde_json::to_vec_pretty(&project)?,
+    )?;
+    println!("trame validate {}", path.display());
     Ok(())
 }
 
@@ -79,7 +86,10 @@ impl Session {
                 json!(self.module.run(name()?, &inputs, false)?)
             }
             Some("verify") => self.module.verify(false)?.0,
-            Some("compile") => json!(self.module.rust()),
+            Some("compile") => {
+                self.module.check_cases()?;
+                json!(self.module.rust())
+            }
             _ => bail!("unknown request"),
         };
         Ok(answer)

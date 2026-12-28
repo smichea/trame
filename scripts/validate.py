@@ -23,7 +23,7 @@ def compare(cli, root, package, snapshot, count):
     original = path.read_text()
     if original.count(before) != 1:
         raise RuntimeError(f"unrecognised fixture {name}")
-    samples = {"quick": [], "full": [], "cargo": []}
+    samples = {"quick": [], "full": [], "cargo": [], "edit_quick": [], "edit_cargo": []}
     cargo = ["cargo", "test", "--lib", "--frozen", "-p", package, "--", "--test-threads=1"]
     with subprocess.Popen([cli, "test-server", root, snapshot], text=True,
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE) as runner:
@@ -53,6 +53,26 @@ def compare(cli, root, package, snapshot, count):
                         if not row["ok"] or not row["reused"]:
                             raise RuntimeError(row)
                         samples[mode].append(row["wall_ns"])
+            # Each strategy receives each equivalent implementation once.
+            # Every transition changes the body, even from the server's view.
+            variants = [valid]
+            if package == "osage-geometry":
+                variants.extend([" + size_of_val(self.draws()).wrapping_add(0)",
+                                 " + std::mem::size_of_val(self.draws())"])
+            else:
+                variants.extend(['out.extend(b"RIFF".iter().copied());',
+                                 'out.extend([82u8, 73, 70, 70]);'])
+            for mode, i in [("quick",1),("cargo",2),("cargo",0),
+                            ("quick",2),("quick",0),("cargo",1)]:
+                path.write_text(original.replace(before, variants[i]))
+                start = time.perf_counter_ns()
+                if mode == "quick":
+                    row = request("quick")
+                    if not row["ok"] or row["reused"] or not row["selected_run"]:
+                        raise RuntimeError(row)
+                else:
+                    subprocess.run(cargo, cwd=root, capture_output=True, check=True)
+                samples["edit_"+mode].append(time.perf_counter_ns()-start)
             path.write_text(original.replace(before, broken))
             fault = request("qualify")
             if fault["ok"] or not fault["failures"] or fault["reused"]:
