@@ -1,12 +1,51 @@
 # Trame
 
-Trame est un outil Rust pour raccourcir le délai entre une modification et un
-résultat de test utile. Il relie un graphe de paquets Cargo, la couverture
-observée par test, des mesures de temps et un petit langage de contrats
-compilé vers Rust. Le premier cas réel est le choix du niveau de détail
-géométrique dans [Osage](https://github.com/smichea/osage).
+Trame 0.2 associe un compilateur de fonctions numériques à un outil de
+non-régression pour les projets Rust. On peut exécuter un contrat sans
+compilateur Rust installé sur la machine cible, générer un module Rust,
+suivre une modification dans un graphe et vérifier le choix des tests
+par comparaison avec une suite complète.
 
-## Essai local
+## Premier projet en deux minutes
+
+Sous Linux, avec Rust stable et Cargo, depuis la racine du dépôt.
+
+```sh
+cargo build --locked --release
+t=target/release/trame
+$t init .trame-demo
+f=.trame-demo/main.trame
+$t run "$f" retained 12 4
+$t run "$f" guarded 12 0
+$t verify "$f" .trame-demo/observations.json
+$t build "$f"
+$t build "$f"
+$t replay "$f" .trame-demo/observations.json
+$t inspect "$f" Pixels
+$t report "$f" > .trame-demo/rapport.html
+xdg-open "$PWD/.trame-demo/rapport.html"
+```
+
+Le premier calcul donne `3`. Le second renvoie `none` car son diviseur
+n’atteint pas le minimum requis. Au deuxième `build`, les déclarations
+sont réutilisées et le fichier Rust conserve son horodatage. `init` exige
+un répertoire neuf et `verify` refuse d’écraser un fichier de rejeu.
+On peut aussi lancer directement `$t verify examples/geometry.trame`.
+
+| Besoin | Point de départ |
+| --- | --- |
+| Décrire une unité, un intervalle, une précondition ou un effet | [Langage et exemples](docs/langage.md) |
+| Développer en continu, configurer un éditeur ou interroger le graphe | [Environnement](docs/environnement.md) |
+| Comparer les tests proposés à tous les tests unitaires actifs | [Sélection vérifiée](#sélection-vérifiée) |
+| Choisir une variante CPU, générer LLVM ou tester le GPU | [Calcul numérique](docs/environnement.md#calcul-numérique) |
+| Examiner les huit axes, les mesures et les limites | [Validation](docs/validation.md) |
+
+## Intégration Rust avec Osage
+
+Le pilote nécessite une copie d’[Osage](https://github.com/smichea/osage)
+qui contient `crates/osage-geometry/view.trame` et le Rust généré associé.
+Les autres exemples de ce dépôt sont autonomes.
+
 
 Avec les dépendances dans le cache Cargo, lancer depuis ce dossier sous Linux.
 
@@ -30,11 +69,11 @@ python3 scripts/check_osage.py ../osage --out .trame/complete --samples 9
 
 Le pilote vérifie le Rust généré, compare la sélection en direct et celle
 du graphe sauvegardé, mesure la couverture, lance les tests du cœur,
-injecte deux erreurs et chronomètre la recompilation et les tests après
+injecte trois erreurs et chronomètre la recompilation et les tests après
 des changements équivalents. Le seuil de régression de la médiane se règle
 avec `--max-regression`, en pourcentage de la première mesure du dossier.
 
-## Trois phases
+## Les trois composantes
 
 | Phase | Ce qui fonctionne | Comment le vérifier |
 | --- | --- | --- |
@@ -90,6 +129,45 @@ de lignes peuvent changer. Refaire la mesure sur la révision à étudier.
 Ces informations historiques servent à ordonner les tests. La commande
 `test` ne supprime aucun paquet à partir d'une absence de couverture.
 
+## Sélection vérifiée
+
+```sh
+mkdir -p .trame
+t=target/release/trame
+$t index ../osage osage-geometry > .trame/symboles.json
+$t record ../osage osage-geometry .trame/reference.json
+# Après une modification dans la bibliothèque
+$t affected ../osage .trame/reference.json
+$t qualify ../osage .trame/reference.json
+$t report .trame/reference.json > .trame/rapport.html
+```
+
+`record` associe l’index Rust, les empreintes des fichiers et les lignes
+atteintes par chaque test. Conserver la référence dans un dossier
+`.trame` ou en dehors des paquets suivis. Une modification de corps
+engage les fonctions modifiées, leurs utilisateurs transitifs et les tests
+observés sur leurs anciennes lignes. `priority` classe les tests selon
+le nombre de corps modifiés qu’ils atteignaient directement. Les appels
+qualifiés sont rapprochés du type quand il est connu. Les noms ambigus
+peuvent ajouter plusieurs dépendances.
+
+`quick` exécute seulement la proposition. `qualify` exécute aussi tous les
+tests unitaires actifs de la bibliothèque et renvoie un statut d’échec
+pour une régression, un échec manqué, une divergence des deux exécutions
+ou des sources modifiées pendant les tests. Un changement de déclaration,
+de dépendance, de fichier de ressources ou un corps sans couverture
+entraîne un retour à toute la bibliothèque. La liste en cas de repli est
+historique. L’exécution complète redécouvre les tests actuels.
+
+Le graphe syntaxique n’effectue aucune expansion de macro ni résolution
+complète de traits. Les entrées extérieures au paquet, l’environnement
+des tests et les chemins générés peuvent changer sans laisser de trace
+dans la couverture. Les tests ignorés, d’intégration, de documentation et
+des paquets consommateurs sont hors du champ de `qualify`. Garder
+`cargo test --workspace` en CI. Sur une suite courte, le coût d’analyse
+peut dépasser le gain sur les tests.
+
+
 ## Surveiller les performances
 
 Dans le dossier Osage, avec le dépôt Trame voisin déjà compilé.
@@ -123,10 +201,10 @@ l'identité des résultats produits. Le chronomètre ne prouve pas l'équivalenc
 
 ```sh
 cargo fmt --all --check
-cargo clippy --frozen --all-targets -- -D warnings
+cargo clippy --frozen --all-targets --all-features -- -D warnings
 cargo test --frozen -- --include-ignored --test-threads=1
 ```
 
-La dernière commande inclut le test LLVM optionnel. Les commandes de test,
+La dernière commande inclut les tests qui requièrent Clang et les outils LLVM compatibles avec Rust. Les commandes de test,
 de couverture et de mesure exécutent du code local. Utiliser uniquement des
 projets et des programmes de confiance. Voir [le bilan du pilote](docs/osage.md).

@@ -1,0 +1,306 @@
+{
+  "compiler": "52dd1c717856c27c608f33f5b33c66a714effeb3",
+  "build": {
+    "cold_process": {
+      "median_ms": 8.46848,
+      "p95_ms": 29.221404,
+      "samples_ns": [
+        9967313,
+        13921457,
+        71914760,
+        29221404,
+        11973733,
+        10453588,
+        12342906,
+        10320937,
+        9498536,
+        12448253,
+        8554096,
+        7277101,
+        10672312,
+        8468480,
+        8009561,
+        8562895,
+        7268393,
+        7920199,
+        7634666,
+        9534915,
+        7340090,
+        6572947,
+        8429311,
+        8389825,
+        5822180,
+        6639238,
+        8706661,
+        6448589,
+        6208121,
+        7601771,
+        8205477
+      ]
+    },
+    "warm_process": {
+      "median_ms": 7.307521,
+      "p95_ms": 29.283284,
+      "samples_ns": [
+        29283284,
+        15255127,
+        35746176,
+        13033371,
+        15754714,
+        8338228,
+        11768944,
+        9889303,
+        8469892,
+        6572079,
+        10409819,
+        7307521,
+        8471950,
+        7599783,
+        6761670,
+        5996806,
+        6176240,
+        6934205,
+        8761004,
+        6245911,
+        6549953,
+        10574156,
+        6440059,
+        5188109,
+        6736769,
+        5478777,
+        6476951,
+        6913274,
+        7239790,
+        7896046,
+        7294790
+      ]
+    },
+    "resident_edit": {
+      "median_ms": 0.222207,
+      "p95_ms": 0.58251,
+      "samples_ns": [
+        329205,
+        256750,
+        223630,
+        225625,
+        205884,
+        207485,
+        2522908,
+        322214,
+        262427,
+        254568,
+        222207,
+        228933,
+        217774,
+        219824,
+        196644,
+        196996,
+        194710,
+        234251,
+        223652,
+        207850,
+        202443,
+        226941,
+        202146,
+        202621,
+        192856,
+        582510,
+        316332,
+        252825,
+        213649,
+        216361,
+        199327
+      ],
+      "reused": 14,
+      "checked": [
+        "retained_threshold"
+      ]
+    },
+    "resident_1000": {
+      "median_ms": 21.64058,
+      "p95_ms": 67.984526,
+      "samples_ns": [
+        23673405,
+        20177441,
+        20403700,
+        18577642,
+        21611159,
+        22856732,
+        21640580,
+        18502097,
+        19228799,
+        21922356,
+        20793578,
+        22979858,
+        20248519,
+        22384477,
+        30449709,
+        18989470,
+        20189104,
+        18808325,
+        15580314,
+        16240088,
+        20574247,
+        20884585,
+        144439463,
+        67984526,
+        61298913,
+        39307543,
+        22264203,
+        22019741,
+        27906373,
+        44047120,
+        24834425
+      ],
+      "reused": 1000,
+      "checked": [
+        "pick_500"
+      ]
+    }
+  },
+  "kernel_cpu": {
+    "avx": true,
+    "mode": "scalar",
+    "precision": "f64",
+    "rows": 262147,
+    "timings": {
+      "avx": {
+        "median_ns": 4692139,
+        "samples_ns": [
+          48791514,
+          26922319,
+          4692139,
+          9057340,
+          2526456,
+          17919124,
+          714912,
+          875268,
+          746045
+        ]
+      },
+      "parallel": {
+        "median_ns": 6290215,
+        "samples_ns": [
+          2870092,
+          12146558,
+          5894032,
+          10185509,
+          3405506,
+          15621264,
+          27981080,
+          4986654,
+          6290215
+        ]
+      },
+      "scalar": {
+        "median_ns": 2612809,
+        "samples_ns": [
+          25105806,
+          16465430,
+          18643935,
+          2612809,
+          870179,
+          991225,
+          9324067,
+          693136,
+          799887
+        ]
+      }
+    }
+  },
+  "kernel_gpu": {
+    "device": "Intel(R) Iris(R) Xe Graphics (RPL-U)",
+    "kind": "IntegratedGpu",
+    "max_relative_error": 2.0278560936908223e-07,
+    "mode": "gpu",
+    "precision": "f32",
+    "rows": 262147,
+    "transfer_dispatch_readback_ns": 181697680
+  },
+  "geometry_edit_ns": [
+    2008123489,
+    1677903717,
+    1545384943,
+    2748974880,
+    1308658936,
+    1517877291,
+    1203427743,
+    1349116485,
+    1935327577
+  ],
+  "warm_test_ns": {
+    "quick": [
+      370736100,
+      528361197,
+      266809646,
+      206619429,
+      188702847,
+      174281096,
+      198218240,
+      194758460,
+      192108488
+    ],
+    "full": [
+      144179013,
+      239600921,
+      249152363,
+      128383029,
+      120185203,
+      135799986,
+      97209233,
+      123831412,
+      105720679
+    ]
+  },
+  "qualification": {
+    "budget": {
+      "selected_run": 7,
+      "reference_run": 13,
+      "failures": [
+        "detail::tests::all_small_ceilings_match_exhaustive_minimax_even_when_one_upgrade_blocks",
+        "detail::tests::equal_errors_favour_previous_then_cheaper_then_earlier",
+        "detail::tests::exact_floor_and_overflow_never_return_a_partial_plan",
+        "detail::tests::previous_fine_choice_holds_only_within_the_band_and_after_mandatory_steps",
+        "detail::tests::two_placements_trade_detail_without_another_sample_or_upload"
+      ],
+      "missed": [],
+      "unstable": []
+    },
+    "pixels": {
+      "selected_run": 12,
+      "reference_run": 13,
+      "failures": [
+        "contracts::contract_examples",
+        "detail::tests::infinite_pixel_target_is_invalid_even_for_an_empty_view"
+      ],
+      "missed": [],
+      "unstable": []
+    },
+    "memory": {
+      "selected_run": 2,
+      "reference_run": 13,
+      "failures": [
+        "detail::tests::two_placements_trade_detail_without_another_sample_or_upload",
+        "indexed::tests::charge_shared_payload_once_and_every_placement_in_selection_order"
+      ],
+      "missed": [],
+      "unstable": []
+    }
+  },
+  "mutations": {
+    "original": {
+      "observations": 43,
+      "outcomes_covered": 10,
+      "outcomes_total": 10,
+      "killed": 6,
+      "survived": 2
+    },
+    "with_case": {
+      "observations": 44,
+      "outcomes_covered": 10,
+      "outcomes_total": 10,
+      "killed": 8,
+      "survived": 0
+    }
+  }
+}

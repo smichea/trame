@@ -1,6 +1,8 @@
 # Pilote Osage du 28 décembre 2026
 
-Le pilote porte sur le calcul des niveaux de détail. Une projection peut
+Voir aussi [la campagne de validation de Trame 0.2](validation.md).
+
+Le pilote initial porte sur le calcul des niveaux de détail. Une projection peut
 être infinie lorsqu'un objet coupe le plan proche de la caméra. Une cible
 d'erreur en pixels doit rester finie. Le contrôleur doit aussi accepter
 une amélioration dont le prix correspond exactement au budget restant.

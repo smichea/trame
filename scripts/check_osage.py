@@ -48,6 +48,7 @@ def check_mutation(cli, snapshot, root, file, old, new, expected):
                 or not any(name.endswith(expected) for name in report["failures"])):
             raise RuntimeError(f"mutation missed or failed to build\n{result.stdout}\n{result.stderr}")
         print(json.dumps(report), flush=True)
+        return report
     finally:
         path.write_text(original)
 
@@ -109,11 +110,16 @@ def run():
         trame("test", ".", DETAIL, cwd=demo)
         snapshot = out / "geometry.json"
         trame("record", ".", "osage-geometry", snapshot, cwd=demo)
-        check_mutation(cli,snapshot,demo,DETAIL,"if step.cost.0 > budget.triangles - triangles",
+        budget = check_mutation(cli,snapshot,demo,DETAIL,"if step.cost.0 > budget.triangles - triangles",
                        "if step.cost.0 >= budget.triangles - triangles",
                        "exact_floor_and_overflow_never_return_a_partial_plan")
-        check_mutation(cli,snapshot,demo,RULES,"value.is_finite() && value >= 0.0","value >= 0.0",
+        pixels = check_mutation(cli,snapshot,demo,RULES,"value.is_finite() && value >= 0.0","value >= 0.0",
                        "infinite_pixel_target_is_invalid_even_for_an_empty_view")
+        memory = check_mutation(cli, snapshot, demo, PACKAGE+"/src/indexed.rs",
+                                " + size_of_val(self.draws())", "",
+                                "charge_shared_payload_once_and_every_placement_in_selection_order")
+        (out/"qualification.json").write_text(json.dumps(
+            {"budget":budget, "pixels":pixels, "memory":memory}, indent=2))
         (demo/"edit.py").write_text(EDIT.format(path=DETAIL,cargo=CARGO))
         trame("bench",out/"edits.jsonl","geometry-edit-v1",str(args.samples),
               str(args.max_regression),"--",sys.executable,"edit.py",cwd=demo)
