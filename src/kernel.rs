@@ -5,6 +5,7 @@ use anyhow::{Result, bail, ensure};
 use serde_json::{Value, json};
 use std::{hint::black_box, thread, time::Instant};
 
+mod adaptive;
 const MAX_LEN: usize = 1 << 22;
 pub struct Kernel<'a> {
     pub operator: Operator,
@@ -149,6 +150,9 @@ pub fn execute(
         data
     };
     kernel.validate(&input)?;
+    if matches!(mode, "adaptive" | "adaptive-f32") {
+        return adaptive::choose(module, name, &kernel, &input, mode, count.is_some());
+    }
     if mode == "gpu" {
         #[cfg(feature = "gpu")]
         return crate::gpu::run(module, name, &kernel, &input, count.is_some());

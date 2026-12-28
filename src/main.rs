@@ -31,8 +31,8 @@ const HELP: &str = concat!("Trame ",env!("CARGO_PKG_VERSION"),"
   trame inspect SOURCE [NAME]             Typed operations, dependencies, impact
   trame emit SOURCE llvm                  Standalone LLVM IR for pure functions
   trame emit SOURCE wgsl FUNCTION         WGSL compute shader for a binary kernel
-  trame profile SOURCE FUNCTION COUNT [gpu]
-  trame batch SOURCE FUNCTION scalar|avx|parallel|auto|gpu   Read JSON pairs on stdin
+  trame profile SOURCE FUNCTION COUNT [gpu|adaptive|adaptive-f32]
+  trame batch SOURCE FUNCTION scalar|avx|parallel|auto|gpu|adaptive|adaptive-f32   Read JSON pairs on stdin
   trame run SOURCE FUNCTION [VALUES ...] [--allow-env]
   trame verify SOURCE [NEW_REPLAY.json]   Exercise examples and boundary conditions
   trame mutate SOURCE [NEW_REPLAY.json]   Test altered guards and arithmetic
@@ -129,8 +129,12 @@ fn main() -> Result<()> {
         ("emit", [file, backend, name]) if backend == "wgsl" => {
             print!("{}", trame::emit::wgsl(&module(file)?, name)?)
         }
-        ("profile", [file, name, count, rest @ ..]) if rest.is_empty() || rest == ["gpu"] => {
-            let mode = if rest.is_empty() { "auto" } else { "gpu" };
+        ("profile", [file, name, count, rest @ ..])
+            if rest.is_empty()
+                || (rest.len() == 1
+                    && matches!(rest[0].as_str(), "gpu" | "adaptive" | "adaptive-f32")) =>
+        {
+            let mode = rest.first().map_or("auto", String::as_str);
             println!(
                 "{}",
                 trame::kernel::execute(&module(file)?, name, mode, Some(count.parse()?), vec![])?

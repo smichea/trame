@@ -105,10 +105,12 @@ pub fn run(
         .map_err(|_| anyhow::anyhow!("invalid readback alignment"))?;
     ensure!(values.len() == input.len(), "incomplete GPU readback");
     let mut max_error = 0_f64;
+    let mut exact = true;
     let post = &module.function(name)?.ensures;
     for (i, (&value, [a, b])) in values.iter().zip(input).enumerate() {
         let cpu = kernel.operator.apply(*a, *b);
         let got = f64::from(value);
+        exact &= cpu.to_bits() == got.to_bits();
         let error = if cpu == 0. {
             got.abs()
         } else {
@@ -129,7 +131,7 @@ pub fn run(
         );
         max_error = max_error.max(error);
     }
-    let mut report = json!({"mode":"gpu","precision":"f32","device":info.name,"kind":format!("{:?}",info.device_type),
+    let mut report = json!({"mode":"gpu","precision":"f32","bit_exact":exact,"device":info.name,"kind":format!("{:?}",info.device_type),
         "rows":values.len(),"max_relative_error":max_error,"transfer_dispatch_readback_ns":elapsed});
     if !profile {
         report["values"] = json!(values);
