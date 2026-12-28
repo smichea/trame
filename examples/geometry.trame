@@ -1,0 +1,19 @@
+# A threshold in pixels, scaled by a dimensionless factor.
+type Pixels = finite(0, 8192) unit pixel
+type Factor = finite(1, 16)
+type Ratio = finite(0, 16)
+enum Axis(Horizontal, Vertical)
+struct Sample(distance: Pixels, axis: Axis)
+const DEFAULT: Pixels = 4
+fn default_pixels() -> _ = DEFAULT
+fn retained(distance: Pixels, factor: Factor) -> _ ensures result <= 8192 = distance / factor
+fn guarded(distance: Pixels, factor: Ratio) -> Pixels requires factor >= 1 ensures result >= 0 = distance / factor
+fn from_env() -> Pixels ! auto = env(TRAME_PIXELS)
+fn target() -> _ ! auto = from_env()
+accept Pixels 8192
+reject Pixels inf
+reject Factor 0
+case retained(12, 4) = 3
+case guarded(12, 0) = none
+case guarded(12, 2) = 6
+case default_pixels() = 4

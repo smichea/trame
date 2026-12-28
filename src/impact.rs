@@ -19,7 +19,7 @@ use std::{
 use syn::{ImplItem, Item, spanned::Spanned};
 
 type Names = BTreeSet<String>;
-#[derive(Serialize, Deserialize, PartialEq, Debug)]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
 pub struct Symbol {
     pub name: String,
     pub kind: String,
@@ -37,20 +37,42 @@ pub struct Index {
     pub files: BTreeMap<PathBuf, String>,
     pub interfaces: BTreeMap<PathBuf, String>,
     pub settings: String,
+    roots: BTreeSet<PathBuf>,
 }
 #[derive(Serialize, Deserialize)]
-struct Snapshot {
-    version: u8,
-    index: Index,
-    coverage: Coverage,
+pub(crate) struct Snapshot {
+    pub(crate) version: u8,
+    pub(crate) index: Index,
+    pub(crate) coverage: Coverage,
 }
 
 fn references(tokens: TokenStream, out: &mut Names) {
-    for token in tokens {
+    let tokens: Vec<_> = tokens.into_iter().collect();
+    for (i, token) in tokens.iter().enumerate() {
         match token {
             TokenTree::Group(g) => references(g.stream(), out),
-            TokenTree::Ident(i) => {
-                out.insert(i.to_string());
+            TokenTree::Ident(name) => {
+                // A method declaration is not a call to every other method
+                // with the same spelling. Keep actual calls in nested groups.
+                if i > 0
+                    && matches!(&tokens[i-1],TokenTree::Ident(prev) if
+                    matches!(prev.to_string().as_str(),"fn"|"struct"|"enum"|"type"|"trait"|"static"|"const"|"mod"))
+                {
+                    continue;
+                }
+                if let [
+                    ..,
+                    TokenTree::Ident(owner),
+                    TokenTree::Punct(a),
+                    TokenTree::Punct(b),
+                ] = &tokens[..i]
+                    && a.as_char() == ':'
+                    && b.as_char() == ':'
+                {
+                    out.insert(format!("{owner}::{name}"));
+                } else {
+                    out.insert(name.to_string());
+                }
             }
             _ => {}
         }
@@ -83,6 +105,14 @@ impl Extract<'_> {
                 .map_err(|_| anyhow::anyhow!("could not index {id}"))?,
             &mut uses,
         );
+        if let Some(owner) = scope
+            .trim_end_matches("::")
+            .rsplit("::")
+            .next()
+            .filter(|s| !s.is_empty())
+        {
+            uses.insert(owner.to_owned());
+        }
         let value = Symbol {
             name: name.into(),
             kind: kind.into(),
@@ -183,8 +213,57 @@ fn collect(dir: &Path, paths: &mut Vec<PathBuf>) -> Result<()> {
     Ok(())
 }
 
+fn global_inputs(root: &Path, files: &mut BTreeMap<PathBuf, String>) -> Result<()> {
+    for path in [
+        "Cargo.toml",
+        "Cargo.lock",
+        ".cargo/config",
+        ".cargo/config.toml",
+        "rust-toolchain.toml",
+        "rust-toolchain",
+    ] {
+        if root.join(path).exists() {
+            files.insert(path.into(), digest(fs::read(root.join(path))?));
+        }
+    }
+    Ok(())
+}
+
+// Re-read all inputs after execution, including additions and deletions,
+// without running Cargo, rustc and the Rust parser a second time.
+fn unchanged(root: &Path, before: &Index) -> Result<bool> {
+    let mut paths = Vec::new();
+    for dir in &before.roots {
+        collect(&root.join(dir), &mut paths)?;
+    }
+    let mut files = BTreeMap::new();
+    for path in paths {
+        files.insert(
+            path.strip_prefix(root)?.to_owned(),
+            digest(fs::read(&path)?),
+        );
+    }
+    global_inputs(root, &mut files)?;
+    Ok(files == before.files)
+}
+
 pub fn index(root: &Path, package: &str) -> Result<Index> {
-    let graph = Graph::scan(root)?;
+    refresh(root, package, None)
+}
+
+fn refresh(root: &Path, package: &str, old: Option<&Index>) -> Result<Index> {
+    let (graph, rustc) = std::thread::scope(|s| -> Result<_> {
+        let compiler = s.spawn(|| output(Command::new("rustc").arg("-vV").current_dir(root)));
+        let graph = Graph::scan(root)?;
+        Ok((
+            graph,
+            compiler
+                .join()
+                .map_err(|_| anyhow::anyhow!("could not read rustc version"))??,
+        ))
+    })?;
+    let mut roots = BTreeSet::new();
+    let mut reused = BTreeSet::new();
     ensure!(
         graph.packages.contains_key(package),
         "unknown package {package}"
@@ -201,6 +280,7 @@ pub fn index(root: &Path, package: &str) -> Result<Index> {
         let member = &graph.packages[name];
         todo.extend(member.dependencies.iter().map(|s| s.as_str()));
         let mut all = Vec::new();
+        roots.insert(member.directory.clone());
         let dir = root.join(&member.directory);
         collect(&dir, &mut all)?;
         for path in all {
@@ -211,6 +291,14 @@ pub fn index(root: &Path, package: &str) -> Result<Index> {
                 && relative.starts_with(member.directory.join("src"))
                 && path.extension().is_some_and(|s| s == "rs")
             {
+                if let Some(base) = old
+                    && base.files.get(&relative) == files.get(&relative)
+                    && let Some(signature) = base.interfaces.get(&relative)
+                {
+                    interfaces.insert(relative.clone(), signature.clone());
+                    reused.insert(relative);
+                    continue;
+                }
                 let text = std::str::from_utf8(&bytes)?;
                 let mut file = syn::parse_file(text)
                     .map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
@@ -224,33 +312,40 @@ pub fn index(root: &Path, package: &str) -> Result<Index> {
             }
         }
     }
-    for path in [
-        "Cargo.toml",
-        "Cargo.lock",
-        ".cargo/config",
-        ".cargo/config.toml",
-        "rust-toolchain.toml",
-        "rust-toolchain",
-    ] {
-        if root.join(path).exists() {
-            files.insert(path.into(), digest(fs::read(root.join(path))?));
+    global_inputs(root, &mut files)?;
+    if let Some(base) = old {
+        for (id, s) in &base.symbols {
+            if reused.contains(&s.file) {
+                symbols.insert(id.clone(), s.clone());
+            }
         }
     }
     let mut names: BTreeMap<String, Names> = BTreeMap::new();
     for (id, s) in &symbols {
         names.entry(s.name.clone()).or_default().insert(id.clone());
+        if let Some((_, path)) = id.rsplit_once('#')
+            && let Some((prefix, _)) = path.rsplit_once("::")
+            && let Some(owner) = prefix.rsplit("::").next()
+        {
+            names
+                .entry(format!("{owner}::{}", s.name))
+                .or_default()
+                .insert(id.clone());
+        }
     }
     for (id, s) in &mut symbols {
+        if reused.contains(&s.file) {
+            continue;
+        }
         s.uses = s
             .uses
             .iter()
-            .filter_map(|n| names.get(n))
+            .filter_map(|n| names.get(n).or_else(|| names.get(n.rsplit("::").next()?)))
             .flatten()
             .filter(|x| *x != id)
             .cloned()
             .collect();
     }
-    let rustc = output(Command::new("rustc").arg("-vV").current_dir(root))?;
     let env: Vec<_> = [
         "RUSTFLAGS",
         "CARGO_BUILD_TARGET",
@@ -261,17 +356,24 @@ pub fn index(root: &Path, package: &str) -> Result<Index> {
     .map(|k| std::env::var(k).ok())
     .into_iter()
     .collect();
-    let settings = digest(serde_json::to_vec(&(rustc, env, graph))?);
+    let settings = digest(serde_json::to_vec(&("index-v2", rustc, env, graph))?);
     Ok(Index {
         package: package.into(),
         symbols,
         files,
         interfaces,
         settings,
+        roots,
     })
 }
 
 pub fn record(root: &Path, package: &str, path: &Path) -> Result<()> {
+    if path.exists() {
+        ensure!(
+            serde_json::from_slice::<Snapshot>(&fs::read(path)?).is_ok(),
+            "refusing to overwrite an unrelated file"
+        );
+    }
     let before = index(root, package)?;
     let coverage = coverage::collect(root, package)?;
     ensure!(
@@ -441,7 +543,7 @@ pub fn analyze(root: &Path, path: &Path, mode: &str) -> Result<()> {
                 .all(|hits| hits.is_subset(&snapshot.coverage.tests)),
         "invalid coverage"
     );
-    let current = index(root, &snapshot.index.package)?;
+    let current = refresh(root, &snapshot.index.package, Some(&snapshot.index))?;
     let plan = select(&snapshot, &current);
     if mode == "affected" {
         println!("{}", serde_json::to_string_pretty(&plan)?);
@@ -464,7 +566,7 @@ pub fn analyze(root: &Path, path: &Path, mode: &str) -> Result<()> {
         "failures":failures,"missed":missed,"unstable":unstable});
     println!("{}", serde_json::to_string_pretty(&report)?);
     ensure!(
-        current == index(root, &plan.package)?,
+        unchanged(root, &current)?,
         "sources changed during test execution"
     );
     if mode == "qualify" && plan.fallback.is_none() && all != snapshot.coverage.tests {

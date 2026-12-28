@@ -23,11 +23,28 @@ const HELP: &str = "Trame 0.2
 
   trame compare PAIRS MAX_PCT -- BASE [ARG ...] --vs CANDIDATE [ARG ...]
 
+  trame init NEW_DIRECTORY                 Create a runnable project
+  trame build SOURCE ...                  Reuse checked declarations, write Rust
+  trame inspect SOURCE [NAME]             Typed operations, dependencies, impact
+  trame emit SOURCE llvm                  Standalone LLVM IR for pure functions
+  trame emit SOURCE wgsl FUNCTION         WGSL compute shader for a binary kernel
+  trame profile SOURCE FUNCTION COUNT [gpu]
+  trame batch SOURCE FUNCTION scalar|avx|parallel|auto|gpu   Read JSON pairs on stdin
+  trame run SOURCE FUNCTION [VALUES ...] [--allow-env]
+  trame verify SOURCE [NEW_REPLAY.json]   Exercise examples and boundary conditions
+  trame mutate SOURCE [NEW_REPLAY.json]   Test altered guards and arithmetic
+  trame replay SOURCE REPLAY.json         Check observations from a prior version
+  trame report GRAPH_OR_SOURCE [LOG.jsonl]   Offline HTML on stdout
+  trame lsp                               Language server over stdin and stdout
+  trame serve                             Incremental service over JSON lines
   trame compile SOURCE.trame              Compile to Rust on stdout
   trame check SOURCE.trame [OUTPUT.rs]    Validate declarations and optionally check generated code
 
-All paths to changes are relative to the workspace root. Only test runs the planned suite.";
+All paths to changes are relative to the workspace root. Use qualify to check quick against all active library tests.";
 
+fn module(file: &str) -> Result<trame::language::Program> {
+    trame::language::Program::parse(&fs::read_to_string(file)?)
+}
 fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     let Some((cmd, args)) = args.split_first() else {
@@ -96,6 +113,63 @@ fn main() -> Result<()> {
         }
         ("compare", [pairs, limit, sep, commands @ ..]) if sep == "--" => {
             trame::perf::compare(pairs.parse()?, limit.parse()?, commands)?;
+        }
+        ("emit", [file, backend]) if backend == "llvm" => {
+            print!("{}", trame::emit::llvm(&module(file)?)?)
+        }
+        ("emit", [file, backend, name]) if backend == "wgsl" => {
+            print!("{}", trame::emit::wgsl(&module(file)?, name)?)
+        }
+        ("profile", [file, name, count, rest @ ..]) if rest.is_empty() || rest == ["gpu"] => {
+            let mode = if rest.is_empty() { "auto" } else { "gpu" };
+            println!(
+                "{}",
+                trame::kernel::execute(&module(file)?, name, mode, Some(count.parse()?), vec![])?
+            );
+        }
+        ("batch", [file, name, mode]) => {
+            let pairs = serde_json::from_reader(std::io::stdin().lock())?;
+            println!(
+                "{}",
+                trame::kernel::execute(&module(file)?, name, mode, None, pairs)?
+            );
+        }
+        ("init", [dir]) => trame::project::init(Path::new(dir))?,
+        ("build", files) => trame::project::build_modules(files)?,
+        ("report", [path, rest @ ..]) if rest.len() <= 1 => print!(
+            "{}",
+            trame::report::render(Path::new(path), rest.first().map(Path::new))?
+        ),
+        ("lsp", []) => trame::lsp::serve()?,
+        ("serve", []) => trame::project::serve()?,
+        ("inspect", [file, query @ ..]) if query.len() <= 1 => {
+            let m = module(file)?;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&trame::project::inspect(
+                    &m,
+                    query.first().map(String::as_str)
+                )?)?
+            );
+        }
+        ("run", [file, name, values @ ..]) => {
+            let allow = values.last().is_some_and(|s| s == "--allow-env");
+            println!(
+                "{}",
+                module(file)?.run(name, &values[..values.len() - usize::from(allow)], allow)?
+            );
+        }
+        ("verify" | "mutate", [file, rest @ ..]) if rest.len() <= 1 => {
+            let (summary, replay) = module(file)?.verify(cmd == "mutate")?;
+            if let Some(path) = rest.first() {
+                ensure!(!Path::new(path).exists(), "replay file already exists");
+                trame::save(Path::new(path), &serde_json::to_vec_pretty(&replay)?)?;
+            }
+            println!("{}", serde_json::to_string_pretty(&summary)?);
+        }
+        ("replay", [file, path]) => {
+            let cases = module(file)?.replay(&serde_json::from_slice(&fs::read(path)?)?)?;
+            println!("{cases} observations match");
         }
         ("compile" | "check", [file]) => {
             let generated = trame::language::compile(&fs::read_to_string(file)?)?;

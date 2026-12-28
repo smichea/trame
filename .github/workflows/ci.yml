@@ -18,8 +18,20 @@ jobs:
           echo "$(rustc --print sysroot)/lib/rustlib/$(rustc -vV | sed -n 's/^host: //p')/bin" >> "$GITHUB_PATH"
       - run: cargo fetch --locked
       - run: cargo fmt --all --check
-      - run: cargo clippy --frozen --all-targets -- -D warnings
+      - run: cargo clippy --frozen --all-targets --all-features -- -D warnings
       - run: cargo test --frozen --all-targets -- --include-ignored --test-threads=2
       - run: cargo test --frozen --doc
       - run: cargo build --frozen --release
       - run: target/release/trame check examples/settings.trame
+      - name: End-to-end project, replay, batch and performance measurements
+        run: |
+          t=target/release/trame
+          dir="$RUNNER_TEMP/trame-demo"
+          "$t" init "$dir"
+          "$t" build "$dir/main.trame" examples/settings.trame
+          "$t" verify "$dir/main.trame" "$dir/cases.json"
+          "$t" replay "$dir/main.trame" "$dir/cases.json"
+          "$t" mutate "$dir/main.trame"
+          "$t" profile "$dir/main.trame" retained 65539
+          "$t" report "$dir/main.trame" > "$dir/report.html"
+          python3 scripts/measure.py --samples 9

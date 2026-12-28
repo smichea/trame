@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="fr"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Trame · Impact et performances</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:24px clamp(14px,4vw,70px);font:15px/1.5 system-ui,sans-serif;color:#142e36;background:#f4f6f5;max-width:1640px}
+header,section>div:first-child,.spread{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{margin-bottom:20px}h1,h2,p{margin:0}h1{font-size:23px;letter-spacing:-.7px}h1 b{color:#057569;border-right:1px solid #b5cdcb;padding-right:15px;margin-right:15px}h2{font-size:16px;margin:6px 0 12px}
+small,.hint{color:#50696c;font-size:13px}article,section{border:1px solid #d5e0df;background:white;border-radius:12px;padding:20px;min-width:0}
+main{display:grid;grid-template-columns:minmax(210px,26%) 1fr;gap:16px}article{padding:14px}input{width:100%;padding:11px 12px;border-radius:6px;border:1px solid #b0c1c3;font:inherit}
+#items{max-height:58vh;overflow:auto;margin-top:8px}button{display:block;text-align:left;width:100%;font:13px/1.55 ui-monospace,monospace;cursor:pointer;overflow-wrap:anywhere;border:0;border-radius:6px;padding:8px;color:#153a43;background:none}
+button small{display:block;font:12px system-ui}button:hover,button[aria-current=true]{background:#e2f5ee;color:#005947}button:focus-visible,input:focus-visible{outline:2px solid #057569}
+#focus{background:#11373f;color:#fff;padding:19px;border-radius:8px;overflow-wrap:anywhere;display:block}
+#focus h2{font:600 19px ui-monospace,monospace;margin:0 0 8px}#detail{color:#cae2de;margin:0;font:13px/1.5 ui-monospace,monospace}
+#edges{display:grid;grid-template-columns:1fr 1fr;gap:20px;padding:16px 0 0}
+#edges>div{min-width:0}#edges button{background:#f3f7f7;margin-bottom:5px}#edges button:hover{background:#d3ede6}.group{max-height:36vh;overflow:auto}#hits{overflow-wrap:anywhere;margin-top:12px;font-size:13px}
+#perf{margin-top:16px}.metric{display:grid;grid-template-columns:minmax(150px,25%) 1fr minmax(210px,30%);gap:15px;align-items:center;padding:11px 0;border-top:1px solid #dfe9e8;font-size:14px;overflow-wrap:anywhere}
+.track{height:10px;border-radius:6px;background:#edf2f2;position:relative}.track span{height:100%;display:block;background:#00836f;border-radius:6px}.track:after{content:'';position:absolute;top:-3px;bottom:-3px;border-left:2px solid #143840;left:var(--ref)}
+.slow .track span{background:#cc551d}.slow strong{color:#a0390e}
+@media(max-width:740px){main,.metric,#edges{grid-template-columns:1fr}#items{max-height:23vh}section{padding:12px}.metric{gap:7px}h1{font-size:18px}}
+</style></head>
+<body>
+<header><h1><b>Trame</b>Impact et performances</h1><span class="hint" id="summary"></span></header>
+<main>
+<article><input type="search" id="find" aria-label="Rechercher" placeholder="Nom, type, fichier…"><div id="items"></div></article>
+<section>
+<div id="focus"><h2 id="name"></h2><p id="detail"></p></div>
+<div id="edges">
+<div><h2 id="inputs"></h2><div class="group" id="deps"></div></div>
+<div><h2 id="impact"></h2><div class="group" id="users"></div></div>
+</div>
+<div id="hits"></div>
+</section>
+</main>
+<section id="perf" hidden><div><h2>Temps d’exécution</h2><span class="hint">Médiane par mesure · le trait indique la référence</span></div></section>
+<script type="application/json" id="data">TRAME_DATA</script>
+<script>
+'use strict';
+const byId=id=>document.getElementById(id);
+const {nodes,times}=JSON.parse(byId('data').textContent);
+const index=new Map(nodes.map(n=>[n.id,n]));
+const users=new Map(nodes.map(n=>[n.id,[]]));
+for(const n of nodes) for(const d of n.deps) users.get(d)?.push(n.id);
+const create=(parent,tag,text)=>{const el=document.createElement(tag);el.textContent=text;parent.append(el);return el};
+const preferred=nodes.find(n=>n.kind==='fn'&&n.deps.length>1&&n.tests?.length)||nodes.find(n=>n.kind==='fn'&&n.deps.length)||nodes[0];
+let current=preferred.id;
+function list(parent,ids,side=false){
+ parent.replaceChildren();
+ if(!ids.length)create(parent,'small','Aucun résultat');
+ for(const id of ids){
+  const n=index.get(id);if(!n)continue;
+  const btn=create(parent,'button',n.name);
+  btn.title=n.location;
+  create(btn,'small',n.id.includes('#')?n.id.split('#').pop()+' · '+n.location:n.kind);
+  if(side)btn.setAttribute('aria-current',String(id===current));
+  btn.onclick=()=>select(id);
+ }
+}
+function filter(){
+ const q=byId('find').value.toLowerCase();
+ const found=nodes.filter(n=>(n.id+' '+n.kind+' '+n.location).toLowerCase().includes(q));
+ list(byId('items'),found.map(n=>n.id),true);
+ byId('summary').textContent=found.length+' / '+nodes.length+' éléments';
+}
+function select(id){
+ current=id;const n=index.get(id);
+ byId('name').textContent=n.id.includes('#')?n.id.split('#').pop():n.name;
+ byId('detail').textContent=n.location||n.kind;
+ const impacted=new Set([id]);
+ for(const x of impacted)for(const y of users.get(x)||[])impacted.add(y);
+ impacted.delete(id);
+ byId('inputs').textContent='Dépendances directes · '+n.deps.length;
+ byId('impact').textContent='Impact transitif · '+impacted.size;
+ list(byId('deps'),n.deps);list(byId('users'),[...impacted]);
+ byId('hits').replaceChildren();
+ if(n.tests?.length){
+  create(byId('hits'),'h2','Tests observés · '+n.tests.length);
+  for(const name of n.tests)create(byId('hits'),'p',name);
+ }
+ filter();
+}
+byId('find').oninput=filter;select(current);
+const ms=v=>(v/1e6).toLocaleString('fr-FR',{maximumFractionDigits:3})+' ms';
+for(const m of times){
+ const perf=byId('perf');perf.hidden=false;
+ const row=create(perf,'div','');row.className='metric'+(m.regression?' slow':'');
+ create(row,'strong',m.label+(m.regression?' · régression':''));
+ const track=create(row,'div','');track.className='track';
+ const scale=95/Math.max(m.median,m.baseline);
+ track.style.setProperty('--ref',m.baseline*scale+'%');
+ create(track,'span','').style.width=m.median*scale+'%';
+ const value=create(row,'div',ms(m.median)+' · p95 '+ms(m.p95));
+ create(value,'small',' / réf. '+ms(m.baseline));
+}
+</script></body></html>

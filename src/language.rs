@@ -1,31 +1,216 @@
-//! A small line-oriented compiler. Declarations may use earlier names only.
-//! The backend emits ordinary Rust and never evaluates user code.
+//! Typed numerical modules. A declaration may use only earlier names.
+//! Checks, execution and lowering all share the same typed operations.
+use crate::digest;
 use anyhow::{Context, Result, bail, ensure};
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
-#[derive(Clone, Copy)]
-struct Domain {
-    min: f64,
-    finite: bool,
+mod check;
+mod runtime;
+mod session;
+pub mod verify;
+pub use session::build;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Domain {
+    pub min: f64,
+    pub max: Option<f64>,
+    pub finite: bool,
+    pub unit: Option<String>,
 }
 impl Domain {
-    fn accepts(self, v: f64) -> bool {
-        v >= self.min && (!self.finite || v.is_finite())
+    pub fn accepts(&self, v: f64) -> bool {
+        v >= self.min && (!self.finite || v.is_finite()) && self.max.is_none_or(|m| v <= m)
+    }
+    fn upper(&self) -> f64 {
+        self.max
+            .unwrap_or(if self.finite { f64::MAX } else { f64::INFINITY })
     }
 }
-struct Function {
-    inputs: Vec<String>,
-    result: String,
-    env: bool,
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Bound {
+    pub index: usize,
+    pub lower: bool,
+    pub value: f64,
 }
-#[derive(Default)]
-struct Compiler {
-    types: BTreeMap<String, Domain>,
-    names: BTreeSet<String>,
-    functions: BTreeMap<String, Function>,
-    tests: Vec<String>,
+impl Bound {
+    fn holds(&self, v: f64) -> bool {
+        if self.lower {
+            v >= self.value
+        } else {
+            v <= self.value
+        }
+    }
+    fn narrow(&self, d: &mut Domain) -> Result<()> {
+        if self.lower {
+            d.min = d.min.max(self.value);
+        } else {
+            d.max = Some(d.upper().min(self.value));
+            d.finite = true;
+        }
+        ensure!(d.min <= d.upper(), "unsatisfiable precondition");
+        Ok(())
+    }
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum Operator {
+    Add,
+    Sub,
+    Mul,
+    Div,
+}
+impl Operator {
+    pub fn apply(self, a: f64, b: f64) -> f64 {
+        match self {
+            Self::Add => a + b,
+            Self::Sub => a - b,
+            Self::Mul => a * b,
+            Self::Div => a / b,
+        }
+    }
+    pub fn symbol(self) -> &'static str {
+        match self {
+            Self::Add => "+",
+            Self::Sub => "-",
+            Self::Mul => "*",
+            Self::Div => "/",
+        }
+    }
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub enum Op {
+    Arg(usize),
+    Binary {
+        left: usize,
+        operator: Operator,
+        right: usize,
+    },
+    Call {
+        callee: String,
+        args: Vec<usize>,
+    },
+    Env(String),
+    Constant(String),
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Function {
+    pub params: Vec<(String, String)>,
+    pub result: String,
+    pub env: bool,
+    pub fallible: bool,
+    pub requires: Option<Bound>,
+    pub ensures: Option<Bound>,
+    pub op: Op,
+}
+impl Function {
+    pub fn index(&self, name: &str) -> Result<usize> {
+        self.params
+            .iter()
+            .position(|(n, _)| n == name)
+            .with_context(|| format!("unknown parameter {name}"))
+    }
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub enum Item {
+    Type(Domain),
+    Constant {
+        ty: String,
+        value: String,
+    },
+    Function(Function),
+    Struct(Vec<(String, String)>),
+    Enum(Vec<String>),
+    Example {
+        ty: String,
+        value: String,
+        accept: bool,
+    },
+    Case {
+        callee: String,
+        args: Vec<String>,
+        expected: String,
+    },
+}
+impl Item {
+    fn interface(&self) -> Result<Vec<u8>> {
+        Ok(match self {
+            Self::Function(f) => serde_json::to_vec(&(
+                &f.params,
+                &f.result,
+                f.env,
+                f.fallible,
+                &f.requires,
+                &f.ensures,
+            ))?,
+            _ => serde_json::to_vec(self)?,
+        })
+    }
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Node {
+    pub line: usize,
+    pub source: String,
+    pub uses: BTreeSet<String>,
+    pub key: String,
+    pub interface: String,
+    pub item: Item,
     rust: String,
+}
+#[derive(Default, Debug, Serialize, Deserialize)]
+pub struct Program {
+    pub nodes: BTreeMap<String, Node>,
+    pub order: Vec<String>,
+    header: String,
+}
+impl Program {
+    pub fn parse(source: &str) -> Result<Self> {
+        Ok(Self::update(source, &Self::default())?.0)
+    }
+    pub fn function(&self, name: &str) -> Result<&Function> {
+        match self.nodes.get(name).map(|n| &n.item) {
+            Some(Item::Function(f)) => Ok(f),
+            _ => bail!("unknown function or forward reference {name}"),
+        }
+    }
+    pub fn domain(&self, ty: &str) -> Result<&Domain> {
+        match self.nodes.get(ty).map(|n| &n.item) {
+            Some(Item::Type(d)) => Ok(d),
+            _ => bail!("unknown type {ty}"),
+        }
+    }
+    pub fn rust(&self) -> String {
+        let mut rust = self.header.clone();
+        let mut tests = String::new();
+        for name in &self.order {
+            let node = &self.nodes[name];
+            if name.starts_with('@') {
+                tests.push_str(&node.rust);
+            } else {
+                rust.push_str(&node.rust);
+            }
+        }
+        if !tests.is_empty() {
+            rust.push_str("\n#[cfg(test)]\n#[test]\nfn contract_examples() {\n");
+            rust.push_str(&tests);
+            rust.push_str("}\n");
+        }
+        rust
+    }
+    pub fn impact(&self, name: &str) -> Result<BTreeSet<String>> {
+        ensure!(self.nodes.contains_key(name), "unknown name {name}");
+        let mut names = BTreeSet::from([name.to_owned()]);
+        for id in &self.order {
+            if !self.nodes[id].uses.is_disjoint(&names) {
+                names.insert(id.clone());
+            }
+        }
+        Ok(names)
+    }
+}
+
+pub fn compile(source: &str) -> Result<String> {
+    Ok(Program::parse(source)?.rust())
 }
 
 fn number(text: &str) -> Result<f64> {
@@ -48,7 +233,7 @@ fn literal(v: f64) -> String {
     }
 }
 
-const KEYWORDS: &str = "as break const continue crate else enum extern false fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait true type unsafe use where while async await dyn abstract become box do final macro override priv typeof unsized virtual yield try gen union env contract_examples Option Some None";
+const KEYWORDS: &str = "as break const continue crate else enum extern false fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait true type unsafe use where while async await dyn abstract become box do final macro override priv typeof unsized virtual yield try gen union env contract_examples Option Some None std f64";
 
 fn identifier(s: &str, upper: bool) -> Result<()> {
     ensure!(
@@ -61,245 +246,4 @@ fn identifier(s: &str, upper: bool) -> Result<()> {
         "invalid identifier '{s}'"
     );
     Ok(())
-}
-
-pub fn compile(source: &str) -> Result<String> {
-    let mut c = Compiler::default();
-    for line in source
-        .lines()
-        .take_while(|line| line.starts_with("# SPDX-"))
-    {
-        writeln!(c.rust, "//{}", &line[1..])?;
-    }
-    writeln!(
-        c.rust,
-        "// Generated by Trame. Edit the .trame source and regenerate."
-    )?;
-    for (i, line) in source.lines().enumerate() {
-        let text = line.split('#').next().unwrap().trim();
-        if text.is_empty() {
-            continue;
-        }
-        let mut spaced = String::new();
-        for ch in text.chars() {
-            if "=():,!/".contains(ch) {
-                write!(spaced, " {ch} ")?;
-            } else {
-                spaced.push(ch);
-            }
-        }
-        let t: Vec<_> = spaced.split_whitespace().collect();
-        c.declare(&t)
-            .with_context(|| format!("line {}: {text}", i + 1))?;
-    }
-    ensure!(!c.types.is_empty(), "no type declarations");
-    if !c.tests.is_empty() {
-        c.rust
-            .push_str("\n#[cfg(test)]\n#[test]\nfn contract_examples() {\n");
-        for assertion in c.tests {
-            writeln!(c.rust, "    {assertion}")?;
-        }
-        c.rust.push_str("}\n");
-    }
-    Ok(c.rust)
-}
-
-impl Compiler {
-    fn domain(&self, ty: &str) -> Result<Domain> {
-        self.types
-            .get(ty)
-            .copied()
-            .with_context(|| format!("unknown type {ty}"))
-    }
-    fn reserve(&mut self, name: &str, upper: bool) -> Result<()> {
-        identifier(name, upper)?;
-        ensure!(self.names.insert(name.to_owned()), "duplicate name {name}");
-        Ok(())
-    }
-    fn declare(&mut self, t: &[&str]) -> Result<()> {
-        match t {
-            ["type", name, "=", kind, "(", min, ")"] => {
-                self.reserve(name, true)?;
-                let min = number(min)?;
-                ensure!(
-                    min.is_finite() && min >= 0.,
-                    "minimum must be non-negative and finite"
-                );
-                let finite = match *kind {
-                    "finite" => true,
-                    "extended" => false,
-                    _ => bail!("expected finite or extended"),
-                };
-                self.types.insert(name.to_string(), Domain { min, finite });
-                let test = if finite {
-                    format!("value.is_finite() && value >= {min:?}")
-                } else {
-                    format!("value >= {min:?}")
-                };
-                writeln!(
-                    self.rust,
-                    r#"
-#[derive(Clone, Copy, Debug, PartialEq)]
-#[repr(transparent)]
-pub struct {name}(f64);
-
-impl {name} {{
-    pub fn new(value: f64) -> Option<Self> {{
-        ({test}).then_some(Self(value))
-    }}
-
-    pub fn get(self) -> f64 {{
-        self.0
-    }}
-}}"#
-                )?;
-            }
-            ["const", name, ":", ty, "=", raw] => {
-                self.reserve(name, true)?;
-                ensure!(
-                    !name.bytes().any(|b| b.is_ascii_lowercase()),
-                    "constants use upper case"
-                );
-                let v = number(raw)?;
-                ensure!(self.domain(ty)?.accepts(v), "{raw} is outside {ty}");
-                writeln!(
-                    self.rust,
-                    "\npub const {name}: {ty} = {ty}({});",
-                    literal(v)
-                )?;
-            }
-            [cmd @ ("accept" | "reject"), ty, raw] => {
-                let v = number(raw)?;
-                let expected = *cmd == "accept";
-                ensure!(
-                    self.domain(ty)?.accepts(v) == expected,
-                    "example contradicts {ty}"
-                );
-                let method = if expected { "is_some" } else { "is_none" };
-                self.tests
-                    .push(format!("assert!({ty}::new({}).{method}());", literal(v)));
-            }
-            ["fn", name, "(", rest @ ..] => self.function(name, rest)?,
-            _ => bail!("expected type, const, fn, accept or reject"),
-        }
-        Ok(())
-    }
-
-    fn function(&mut self, name: &str, rest: &[&str]) -> Result<()> {
-        self.reserve(name, false)?;
-        let end = rest.iter().position(|&s| s == ")").context("missing ')'")?;
-        let mut args = Vec::new();
-        let mut vars = BTreeMap::new();
-        if end != 0 {
-            for arg in rest[..end].split(|&s| s == ",") {
-                let [param, ":", ty] = arg else {
-                    bail!("expected parameter: Type")
-                };
-                identifier(param, false)?;
-                self.domain(ty)?;
-                ensure!(
-                    vars.insert(*param, *ty).is_none(),
-                    "duplicate parameter {param}"
-                );
-                args.push((*param, *ty));
-            }
-        }
-        let (result, env, expr) = match &rest[end + 1..] {
-            ["->", ty, "=", expr @ ..] => (*ty, false, expr),
-            ["->", ty, "!", "env", "=", expr @ ..] => (*ty, true, expr),
-            _ => bail!("expected -> Type [! env] = expression"),
-        };
-        let out = self.domain(result)?;
-        let lookup = |v: &str| {
-            vars.get(v)
-                .copied()
-                .with_context(|| format!("unknown parameter {v}"))
-        };
-        let (body, required) = match expr {
-            [a, "/", b] => {
-                let left = lookup(a)?;
-                let right = lookup(b)?;
-                let divisor = self.domain(right)?;
-                // A finite non-negative numerator divided by a finite
-                // number >= 1 remains finite and in [0, numerator].
-                ensure!(
-                    left == result
-                        && out.min == 0.
-                        && out.finite
-                        && divisor.min >= 1.
-                        && divisor.finite,
-                    "cannot prove division preserves {result}. Require finite(0) / finite(min >= 1)"
-                );
-                (format!("{result}({a}.get() / {b}.get())"), false)
-            }
-            ["env", "(", key, ")"] => {
-                identifier(key, true)?;
-                (
-                    format!(r#"{result}::new(std::env::var("{key}").ok()?.parse().ok()?)"#),
-                    true,
-                )
-            }
-            [callee, "(", params @ .., ")"] => {
-                let f = self
-                    .functions
-                    .get(*callee)
-                    .context("unknown function or forward reference")?;
-                let mut values = Vec::new();
-                if !params.is_empty() {
-                    for input in params.split(|&v| v == ",") {
-                        let [v] = input else {
-                            bail!("expected parameter name in call")
-                        };
-                        ensure!(
-                            f.inputs.get(values.len()).map(String::as_str) == Some(lookup(v)?),
-                            "argument type mismatch for {callee}"
-                        );
-                        values.push(*v);
-                    }
-                }
-                ensure!(
-                    values.len() == f.inputs.len() && result == f.result,
-                    "signature mismatch for {callee}"
-                );
-                (format!("self::{callee}({})", values.join(", ")), f.env)
-            }
-            [v] => {
-                ensure!(lookup(v)? == result, "return type mismatch");
-                (v.to_string(), false)
-            }
-            _ => bail!("expected parameter, division, call or env(KEY)"),
-        };
-        ensure!(
-            required == env,
-            "effect mismatch. {}",
-            if required {
-                "declare ! env on this function"
-            } else {
-                "remove unused ! env"
-            }
-        );
-        let signature = args
-            .iter()
-            .map(|(n, t)| format!("{n}: {t}"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let ret = if env {
-            format!("Option<{result}>")
-        } else {
-            result.to_owned()
-        };
-        writeln!(
-            self.rust,
-            "\npub fn {name}({signature}) -> {ret} {{\n    {body}\n}}"
-        )?;
-        self.functions.insert(
-            name.into(),
-            Function {
-                inputs: args.iter().map(|(_, ty)| ty.to_string()).collect(),
-                result: result.into(),
-                env,
-            },
-        );
-        Ok(())
-    }
 }

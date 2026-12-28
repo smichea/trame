@@ -1,11 +1,19 @@
-//! Local development tools for Rust workspaces.
+//! Rust workspace analysis and a checked numerical compiler.
 use anyhow::{Context, Result, ensure};
 use std::process::Command;
 
 pub mod coverage;
+pub mod emit;
+#[cfg(feature = "gpu")]
+mod gpu;
 pub mod graph;
+pub mod impact;
+pub mod kernel;
 pub mod language;
+pub mod lsp;
 pub mod perf;
+pub mod project;
+pub mod report;
 
 fn output(cmd: &mut Command) -> Result<Vec<u8>> {
     let result = cmd
@@ -20,7 +28,6 @@ fn output(cmd: &mut Command) -> Result<Vec<u8>> {
     );
     Ok(result.stdout)
 }
-pub mod impact;
 
 pub fn digest(bytes: impl AsRef<[u8]>) -> String {
     blake3::hash(bytes.as_ref()).to_hex().to_string()

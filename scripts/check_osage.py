@@ -7,6 +7,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
+import statistics
 
 PROJECT = Path(__file__).resolve().parents[1]
 PACKAGE = "crates/osage-geometry"
@@ -69,6 +71,16 @@ def run():
         return result.stdout
 
     trame("check", PACKAGE+"/view.trame", RULES)
+    original = json.loads(trame("mutate", PACKAGE+"/view.trame", capture=True))
+    enriched = out / "view.trame"
+    enriched.write_text((root/PACKAGE/"view.trame").read_text()
+                        + "\ncase retained_threshold(12, 4) = 3\n")
+    checked = json.loads(trame("mutate", enriched, capture=True))
+    print("Mutants killed before/after adding a division example",
+          original["killed"], checked["killed"], flush=True)
+    (out/"mutations.json").write_text(json.dumps({"original":original,"with_case":checked}))
+    if checked["survived"]:
+        raise RuntimeError("arithmetic mutation survived the added example")
     graph = trame("graph", ".", capture=True)
     (out/"osage.json").write_text(graph)
     print(f"{len(json.loads(graph)['packages'])} workspace packages",flush=True)
@@ -105,6 +117,26 @@ def run():
         (demo/"edit.py").write_text(EDIT.format(path=DETAIL,cargo=CARGO))
         trame("bench",out/"edits.jsonl","geometry-edit-v1",str(args.samples),
               str(args.max_regression),"--",sys.executable,"edit.py",cwd=demo)
+
+        # Compare an already compiled edit against the same full suite.
+        # Alternate order to distribute effects of load on a shared machine.
+        path = demo/DETAIL
+        path.write_text(path.read_text().replace("if step.cost.0 > budget.triangles - triangles",
+                                               "if budget.triangles - triangles < step.cost.0"))
+        subprocess.run(CARGO, cwd=demo, capture_output=True, check=True)
+        proposal = json.loads(trame("affected", ".", snapshot, cwd=demo, capture=True))
+        if not proposal["changed"] or proposal["fallback"]:
+            raise RuntimeError("expected an indexed body edit")
+        costs = {"quick": [], "full": []}
+        commands = {"quick": [cli, "quick", ".", snapshot], "full": CARGO}
+        for i in range(args.samples):
+            for mode in (["quick", "full"] if i%2 else ["full", "quick"]):
+                start = time.perf_counter_ns()
+                subprocess.run(commands[mode], cwd=demo, capture_output=True, check=True)
+                costs[mode].append(time.perf_counter_ns()-start)
+        (out/"selection.json").write_text(json.dumps({"proposal":proposal, "ns":costs}))
+        print("Warm median ms", {k:statistics.median(v)/1e6 for k,v in costs.items()})
+        (out/"report.html").write_text(trame("report",snapshot,out/"edits.jsonl",capture=True))
 
 
 if __name__ == "__main__":
