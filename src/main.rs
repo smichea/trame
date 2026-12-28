@@ -26,6 +26,7 @@ const HELP: &str = concat!("Trame ",env!("CARGO_PKG_VERSION"),"
 
   trame compare PAIRS MAX_PCT -- BASE [ARG ...] --vs CANDIDATE [ARG ...]
 
+  trame app check|run SOURCE [ARGS]         Check or execute a block program
   trame doctor                             Report installed tools and built features
   trame validate DIRECTORY [--native]      Check project, replay and native results
   trame init NEW_DIRECTORY                 Create a runnable project
@@ -180,6 +181,15 @@ fn cli() -> Result<()> {
                 "{}",
                 trame::kernel::execute(&module(file)?, name, mode, None, pairs)?
             );
+        }
+        ("app", [op, file, rest @ ..]) => {
+            let source = trame::sources::read(Path::new(file))?;
+            let app = trame::application::Application::compile(&source)?;
+            match op.as_str() {
+                "check" if rest.is_empty() => println!("{}", app.summary()),
+                "run" => app.run(rest)?,
+                _ => bail!("expected app check or app run"),
+            }
         }
         ("doctor", []) => println!(
             "{}",

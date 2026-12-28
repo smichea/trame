@@ -1,0 +1,18 @@
+struct Point { x: Num, y: Num }
+struct Pair<T> { a: T, b: T }
+
+fn last<T>(xs: Array<T>) -> T { xs[len(xs) - 1] }
+fn length(p: Point) -> Num { sqrt(p.x * p.x + p.y * p.y) }
+
+fn main() {
+    let mut points: Array<Point> = [];
+    push(points, Point { x: 3, y: 4 });
+    let old = points;
+    points[0] = Point { x: 0, y: 12 };
+    check(length(old[0]) == 5);
+    let mut sum = 0;
+    for p in points { sum = sum + length(p); }
+    let names = Pair { a: "old", b: "new" };
+    print(last([names.a, names.b]) + "=" + show(sum));
+    print(length(last(points)));
+}

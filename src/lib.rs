@@ -46,6 +46,7 @@ pub fn save(path: &std::path::Path, data: &[u8]) -> Result<()> {
     tmp.persist(path)?;
     Ok(())
 }
+pub mod application;
 pub mod assistant;
 pub mod native;
 pub mod objects;
