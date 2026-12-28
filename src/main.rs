@@ -26,6 +26,7 @@ const HELP: &str = concat!("Trame ",env!("CARGO_PKG_VERSION"),"
   trame compare PAIRS MAX_PCT -- BASE [ARG ...] --vs CANDIDATE [ARG ...]
 
   trame init NEW_DIRECTORY                 Create a runnable project
+  trame native SOURCE ENTRY OUTPUT [--static]   Build a standalone executable
   trame objects SOURCE [FUNCTION]          Compile changed native objects only
   trame build SOURCE ...                  Reuse checked declarations, write Rust
   trame inspect SOURCE [NAME]             Typed operations, dependencies, impact
@@ -148,6 +149,12 @@ fn main() -> Result<()> {
             );
         }
         ("init", [dir]) => trame::project::init(Path::new(dir))?,
+        ("native", [source, name, out, rest @ ..]) if rest.is_empty() || rest == ["--static"] => {
+            println!(
+                "{}",
+                trame::native::build(Path::new(source), name, Path::new(out), !rest.is_empty())?
+            )
+        }
         ("objects", [source, rest @ ..]) if rest.len() <= 1 => println!(
             "{}",
             serde_json::to_string(&trame::objects::build(
