@@ -17,6 +17,7 @@ const HELP: &str = concat!("Trame ",env!("CARGO_PKG_VERSION"),"
   trame record WORKSPACE PACKAGE FILE     Record the graph and per-test coverage
   trame affected WORKSPACE FILE           Explain the proposed library tests
   trame quick WORKSPACE FILE              Run the proposed tests only
+  trame daily WORKSPACE check|record|quick|qualify|full    Validate trame.workspace
   trame test-server WORKSPACE FILE        Repeat or qualify tests over JSON lines
   trame qualify WORKSPACE FILE            Compare selection to the complete library
   trame cover WORKSPACE PACKAGE           Write per-test LLVM coverage JSON
@@ -95,6 +96,11 @@ fn main() -> Result<()> {
             }
         }
         ("--version", []) => println!("trame {}", env!("CARGO_PKG_VERSION")),
+        ("daily", [root, mode]) => {
+            let row = trame::impact::daily(Path::new(root), mode)?;
+            println!("{row}");
+            ensure!(row["ok"] == true, "daily validation failed");
+        }
         ("test-server", [root, path]) => trame::impact::serve(Path::new(root), Path::new(path))?,
         ("audit", [root, package, count]) => println!(
             "{}",

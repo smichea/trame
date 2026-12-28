@@ -179,3 +179,13 @@ pub fn serve(root: &Path, path: &Path) -> Result<()> {
     }
     Ok(())
 }
+
+pub(super) fn once(root: &Path, snapshot: Snapshot, mode: &str) -> Result<Value> {
+    Server {
+        root,
+        snapshot,
+        generation: None,
+        counter: 0,
+    }
+    .handle(&json!({"op":mode}))
+}

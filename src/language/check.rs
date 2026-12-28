@@ -213,7 +213,7 @@ impl {name} {{
                         expected: expected.to_string(),
                     },
                     format!(
-                        "    assert_eq!({value}.map(f64::to_bits), {expect}.map(f64::to_bits));\n"
+                        "    let actual: Option<f64> = {value};\n    let expected: Option<f64> = {expect};\n    assert_eq!(actual.map(f64::to_bits), expected.map(f64::to_bits));\n"
                     ),
                 ))
             }
@@ -304,15 +304,24 @@ impl {name} {{
                     x.finite && y.finite,
                     "cannot prove arithmetic on infinite inputs"
                 );
+                // A rate is expressed as N_per_D. Dividing N by that rate yields D.
+                let by_rate = operator == Operator::Div
+                    && matches!(
+                        (&x.unit,&y.unit,&out.unit),
+                        (Some(n),Some(rate),Some(d)) if rate == &format!("{n}_per_{d}")
+                        && !n.contains("_per_") && !d.contains("_per_")
+                    );
                 ensure!(
-                    (x.unit.is_some() || f.params[left].1 == ty)
-                        && x.unit == out.unit
-                        && match operator {
-                            Operator::Add | Operator::Sub =>
-                                x.unit == y.unit
-                                    && (x.unit.is_some() || f.params[left].1 == f.params[right].1),
-                            _ => y.unit.is_none(),
-                        },
+                    by_rate
+                        || (x.unit.is_some() || f.params[left].1 == ty)
+                            && x.unit == out.unit
+                            && match operator {
+                                Operator::Add | Operator::Sub =>
+                                    x.unit == y.unit
+                                        && (x.unit.is_some()
+                                            || f.params[left].1 == f.params[right].1),
+                                _ => y.unit.is_none(),
+                            },
                     "unit mismatch"
                 );
                 let (lo, hi) = match operator {

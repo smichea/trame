@@ -20,7 +20,9 @@ use syn::{ImplItem, Item, spanned::Spanned};
 
 mod audit;
 pub use audit::audit;
+mod daily;
 mod resident;
+pub use daily::daily;
 pub use resident::serve;
 type Names = BTreeSet<String>;
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
