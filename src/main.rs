@@ -26,6 +26,7 @@ const HELP: &str = concat!("Trame ",env!("CARGO_PKG_VERSION"),"
   trame compare PAIRS MAX_PCT -- BASE [ARG ...] --vs CANDIDATE [ARG ...]
 
   trame init NEW_DIRECTORY                 Create a runnable project
+  trame objects SOURCE [FUNCTION]          Compile changed native objects only
   trame build SOURCE ...                  Reuse checked declarations, write Rust
   trame inspect SOURCE [NAME]             Typed operations, dependencies, impact
   trame emit SOURCE llvm                  Standalone LLVM IR for pure functions
@@ -143,6 +144,13 @@ fn main() -> Result<()> {
             );
         }
         ("init", [dir]) => trame::project::init(Path::new(dir))?,
+        ("objects", [source, rest @ ..]) if rest.len() <= 1 => println!(
+            "{}",
+            serde_json::to_string(&trame::objects::build(
+                &module(source)?,
+                rest.first().map(String::as_str)
+            )?)?
+        ),
         ("build", files) => trame::project::build_modules(files)?,
         ("report", [path, rest @ ..]) if rest.len() <= 1 => print!(
             "{}",

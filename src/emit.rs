@@ -9,9 +9,23 @@ fn bits(x: f64) -> String {
 }
 
 pub fn llvm(program: &Program) -> Result<String> {
+    lower(program, None)
+}
+pub(crate) fn unit(program: &Program, function: &str) -> Result<String> {
+    lower(program, Some(function))
+}
+fn lower(program: &Program, only: Option<&str>) -> Result<String> {
     let mut out = String::from("; Trame: pure functions. Rejected inputs return NaN.\n");
     let mut count = 0;
-    for name in &program.order {
+    let names: &[String];
+    let single;
+    if let Some(name) = only {
+        single = [name.to_owned()];
+        names = &single;
+    } else {
+        names = &program.order;
+    }
+    for name in names {
         let Item::Function(f) = &program.nodes[name].item else {
             continue;
         };
@@ -19,6 +33,15 @@ pub fn llvm(program: &Program) -> Result<String> {
             continue;
         }
         count += 1;
+        if only.is_some()
+            && let Op::Call { callee, args } = &f.op
+        {
+            writeln!(
+                out,
+                "declare double @trame_{callee}({})",
+                vec!["double"; args.len()].join(", ")
+            )?;
+        }
         let args = (0..f.params.len())
             .map(|i| format!("double %x{i}"))
             .collect::<Vec<_>>()

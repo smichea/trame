@@ -1,13 +1,13 @@
 [package]
 name = "trame"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 publish = false
 description = "Incremental programming environment, checked numerical kernels and regression analysis"
 
 [dependencies]
 anyhow = "1"
-serde = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive","rc"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 tempfile = "3"
 blake3 = "1"

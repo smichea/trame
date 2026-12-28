@@ -45,3 +45,4 @@ pub fn save(path: &std::path::Path, data: &[u8]) -> Result<()> {
     tmp.persist(path)?;
     Ok(())
 }
+pub mod objects;

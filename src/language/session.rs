@@ -63,14 +63,36 @@ impl Program {
             removed: vec![],
             changed_interfaces: vec![],
         };
+        let mut same_prefix = true;
+        let mut invalid = BTreeSet::new();
         for (i, line) in source.lines().enumerate() {
             let line_no = i + 1;
             let text = line.split('#').next().unwrap().trim();
             if text.is_empty() {
                 continue;
             }
+            // A stable declaration order keeps name resolution unchanged.
+            // Reuse the complete checked node without tokenizing or cloning its IR.
+            let prior = old.order.get(next.order.len());
+            if same_prefix
+                && let Some(id) = prior
+                && let Some(n) = old.nodes.get(id)
+                && n.line == line_no
+                && n.source == text
+                && n.uses.is_disjoint(&invalid)
+            {
+                next.nodes.insert(id.clone(), Arc::clone(n));
+                next.order.push(id.clone());
+                stats.reused += 1;
+                continue;
+            }
+            let changes = stats.changed_interfaces.len();
             next.add(text, line_no, old, &mut stats)
                 .with_context(|| format!("line {line_no}: {text}"))?;
+            same_prefix &= next.order.last() == prior;
+            if stats.changed_interfaces.len() != changes {
+                invalid.insert(next.order.last().unwrap().clone());
+            }
         }
         ensure!(
             next.nodes.values().any(|n| matches!(n.item, Item::Type(_))),
@@ -112,7 +134,7 @@ impl Program {
             Node {
                 line,
                 source: text.into(),
-                ..previous.clone()
+                ..previous.as_ref().clone()
             }
         } else {
             let (item, rust) = self.declare(&tokens)?;
@@ -135,7 +157,7 @@ impl Program {
                 rust,
             }
         };
-        self.nodes.insert(name.clone(), node);
+        self.nodes.insert(name.clone(), Arc::new(node));
         self.order.push(name);
         Ok(())
     }
@@ -159,18 +181,22 @@ fn cached(path: &Path) -> Option<Program> {
     }
     serde_json::from_slice(data).ok()
 }
-pub fn build(path: &Path) -> Result<Value> {
+pub(crate) fn cache_root() -> Result<std::path::PathBuf> {
     use std::env::var_os;
-    let path = path.canonicalize()?;
-    ensure!(path.is_file(), "expected a file");
-    let parent = path.parent().context("missing parent")?;
-    let dir = parent.join(".trame").join(path.file_name().unwrap());
     let cache = var_os("XDG_CACHE_HOME")
         .map(std::path::PathBuf::from)
         .or_else(|| var_os("HOME").map(|p| Path::new(&p).join(".cache")))
         .context("set HOME or XDG_CACHE_HOME")?
         .join("trame")
         .join(revision());
+    Ok(cache)
+}
+pub fn build(path: &Path) -> Result<Value> {
+    let cache = cache_root()?;
+    let path = path.canonicalize()?;
+    ensure!(path.is_file(), "expected a file");
+    let parent = path.parent().context("missing parent")?;
+    let dir = parent.join(".trame").join(path.file_name().unwrap());
     fs::create_dir_all(&cache)?;
     fs::create_dir_all(&dir)?;
     let id = digest(path.as_os_str().as_encoded_bytes());

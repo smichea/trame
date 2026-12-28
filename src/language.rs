@@ -5,12 +5,14 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
+use std::sync::Arc;
 
 mod check;
 mod runtime;
 mod session;
 pub mod verify;
 pub use session::build;
+pub(crate) use session::cache_root;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Domain {
@@ -159,7 +161,7 @@ pub struct Node {
 }
 #[derive(Default, Debug, Serialize, Deserialize)]
 pub struct Program {
-    pub nodes: BTreeMap<String, Node>,
+    pub nodes: BTreeMap<String, Arc<Node>>,
     pub order: Vec<String>,
     header: String,
 }
