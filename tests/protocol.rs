@@ -136,6 +136,7 @@ fn mcp_routes_only_pure_tools_to_the_bound_source() {
         json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"trame_run","arguments":{"name":"target","args":[]}}}),
         json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"trame_context","arguments":{"path":"other.trame"}}}),
         json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"trame_verify"}}),
+        json!({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"trame_propose","arguments":{"base":trame::digest(include_str!("../examples/geometry.trame")),"action":"cases","name":"retained"}}}),
     ] {
         writeln!(writer, "{request}").unwrap();
     }
@@ -147,8 +148,15 @@ fn mcp_routes_only_pure_tools_to_the_bound_source() {
         .lines()
         .map(|s| serde_json::from_str::<Value>(s).unwrap())
         .collect::<Vec<_>>();
-    assert_eq!(replies.len(), 7);
-    assert_eq!(replies[1]["result"]["tools"].as_array().unwrap().len(), 3);
+    assert_eq!(replies.len(), 8);
+    assert!(
+        replies[7]["result"]["structuredContent"]["generated"]
+            .as_array()
+            .is_some_and(|v| !v.is_empty()),
+        "{:?}",
+        replies[7]
+    );
+    assert_eq!(replies[1]["result"]["tools"].as_array().unwrap().len(), 4);
     assert!(
         replies[2]["result"]["structuredContent"]["declarations"]
             .as_array()

@@ -12,6 +12,9 @@ use std::{
 };
 
 pub fn context(source: &str, query: Option<&str>) -> Result<Value> {
+    if crate::proposal::blocks(source) {
+        return crate::proposal::graph(source, query);
+    }
     let program = Program::parse(source)?;
     let mut relevant: std::collections::BTreeSet<String> = program.nodes.keys().cloned().collect();
     let mut impacted = None;
@@ -47,6 +50,8 @@ fn tools() -> Value {
          "inputSchema":{"type":"object","properties":{"name":{"type":"string"}},"additionalProperties":false}},
         {"name":"trame_verify","description":"Run deterministic contracts and boundary cases with no environment access.",
          "inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
+        {"name":"trame_propose","description":"Draft one insert or replacement, or generate regression cases. Use the context digest as base. Return the checked candidate without writing.",
+         "inputSchema":{"type":"object","properties":{"name":{"type":"string"},"base":{"type":"string"},"action":{"enum":["insert","replace","cases"],"type":"string"},"code":{"type":"string"}},"required":["name","base","action"],"additionalProperties":false}},
         {"name":"trame_run","description":"Evaluate a pure numerical function.",
          "inputSchema":{"type":"object","properties":{"name":{"type":"string"},"args":{"type":"array","items":{"type":"string"}}},"required":["name","args"],"additionalProperties":false}}
     ])
@@ -65,6 +70,12 @@ fn call(source: &str, params: &Value) -> Result<Value> {
         .transpose()?;
     match params["name"].as_str() {
         Some("trame_context") if args.keys().all(|k| k == "name") => context(source, name),
+        Some("trame_propose") => {
+            crate::proposal::preview(source, serde_json::from_value(Value::Object(args.clone()))?)
+        }
+        Some("trame_verify") if args.is_empty() && crate::proposal::blocks(source) => {
+            Ok(crate::application::Application::compile(source)?.summary())
+        }
         Some("trame_verify") if args.is_empty() => Ok(Program::parse(source)?.verify(false)?.0),
         Some("trame_run") if args.len() == 2 => {
             let values: Vec<String> =

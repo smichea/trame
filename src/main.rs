@@ -50,6 +50,8 @@ const HELP: &str = concat!("Trame ",env!("CARGO_PKG_VERSION"),"
   trame debug SOURCE FUNCTION [VALUES ...]   Step, break, continue, restart
   trame hotspots SOURCE FUNCTION RUNS [VALUES ...]    Timed interpreter steps
   trame context SOURCE [NAME]              Compact dependency and impact JSON
+  trame propose SOURCE EDIT.json           Review a verified graph edit
+  trame apply SOURCE EDIT.json DIGEST      Apply a reviewed candidate
   trame mcp SOURCE                         Read-only tools over stdio
   trame lsp                               Language server over stdin and stdout
   trame serve                             Incremental service over JSON lines
@@ -261,6 +263,14 @@ fn cli() -> Result<()> {
                 &trame::sources::read(Path::new(file))?,
                 rest.first().map(String::as_str)
             )?
+        ),
+        ("propose", [file, edit]) => println!(
+            "{}",
+            trame::proposal::edit(Path::new(file), Path::new(edit), None)?
+        ),
+        ("apply", [file, edit, approval]) => println!(
+            "{}",
+            trame::proposal::edit(Path::new(file), Path::new(edit), Some(approval))?
         ),
         ("mcp", [file]) => trame::assistant::mcp(Path::new(file))?,
         ("lsp", []) => trame::lsp::serve()?,

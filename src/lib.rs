@@ -51,4 +51,5 @@ pub mod application;
 pub mod assistant;
 pub mod native;
 pub mod objects;
+pub mod proposal;
 pub mod validation;
