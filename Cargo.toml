@@ -1,12 +1,16 @@
 [package]
 name = "trame"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 publish = false
-description = "Explore dependency-aware development and regression testing for Rust workspaces"
+description = "Incremental programming environment, checked numerical kernels and regression analysis"
 
 [dependencies]
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"
+blake3 = "1"
+proc-macro2 = { version = "1", features = ["span-locations"] }
+quote = "1"
+syn = { version = "2", features = ["full"] }

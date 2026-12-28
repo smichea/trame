@@ -10,11 +10,11 @@ use std::process::Command;
 
 #[derive(Serialize, Deserialize, Default)]
 pub struct Coverage {
-    version: u32,
-    package: String,
-    tests: BTreeSet<String>,
-    ignored: BTreeSet<String>,
-    files: BTreeMap<PathBuf, BTreeMap<usize, BTreeSet<String>>>,
+    pub(crate) version: u32,
+    pub(crate) package: String,
+    pub(crate) tests: BTreeSet<String>,
+    pub(crate) ignored: BTreeSet<String>,
+    pub(crate) files: BTreeMap<PathBuf, BTreeMap<usize, BTreeSet<String>>>,
 }
 
 impl Coverage {

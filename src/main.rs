@@ -6,12 +6,17 @@ use std::{
 };
 use trame::graph::{Graph, from_git};
 
-const HELP: &str = "Trame 0.1
+const HELP: &str = "Trame 0.2
   trame graph WORKSPACE                  Write the portable graph to stdout
   trame plan WORKSPACE [PATH ...]        Explain the test plan (default: Git vs HEAD)
   trame plan GRAPH.json PATH ...         Use an explicit snapshot offline
   trame test WORKSPACE [PATH ...]        Run the selected Cargo packages
 
+  trame index WORKSPACE PACKAGE           Rust item graph and fingerprints
+  trame record WORKSPACE PACKAGE FILE     Record the graph and per-test coverage
+  trame affected WORKSPACE FILE           Explain the proposed library tests
+  trame quick WORKSPACE FILE              Run the proposed tests only
+  trame qualify WORKSPACE FILE            Compare selection to the complete library
   trame cover WORKSPACE PACKAGE           Write per-test LLVM coverage JSON
   trame focus REPORT.json FILE LINE       Suggest the first tests for a line
   trame bench LOG.jsonl CASE RUNS MAX_PCT -- PROGRAM [ARG ...]
@@ -60,6 +65,16 @@ fn main() -> Result<()> {
                     .status()?;
                 ensure!(status.success(), "cargo test exited with {status}");
             }
+        }
+        ("index", [root, pkg]) => println!(
+            "{}",
+            serde_json::to_string_pretty(&trame::impact::index(Path::new(root), pkg)?)?
+        ),
+        ("record", [root, pkg, file]) => {
+            trame::impact::record(Path::new(root), pkg, Path::new(file))?
+        }
+        ("affected" | "quick" | "qualify", [root, file]) => {
+            trame::impact::analyze(Path::new(root), Path::new(file), cmd)?
         }
         ("cover", [root, name]) => {
             let report = trame::coverage::collect(Path::new(root), name)?;

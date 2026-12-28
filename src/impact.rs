@@ -1,0 +1,478 @@
+//! Combine historical LLVM line hits with a conservative Rust syntax index.
+//! Never treat a syntax edge as proof of dynamic dispatch or macro expansion.
+use crate::{
+    coverage::{self, Coverage},
+    digest,
+    graph::Graph,
+    output, save,
+};
+use anyhow::{Context, Result, bail, ensure};
+use proc_macro2::{Span, TokenStream, TokenTree};
+use quote::ToTokens;
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
+use syn::{ImplItem, Item, spanned::Spanned};
+
+type Names = BTreeSet<String>;
+#[derive(Serialize, Deserialize, PartialEq, Debug)]
+pub struct Symbol {
+    pub name: String,
+    pub kind: String,
+    pub file: PathBuf,
+    pub first: usize,
+    pub last: usize,
+    pub interface: String,
+    pub body: String,
+    pub uses: Names,
+}
+#[derive(Serialize, Deserialize, PartialEq, Debug)]
+pub struct Index {
+    pub package: String,
+    pub symbols: BTreeMap<String, Symbol>,
+    pub files: BTreeMap<PathBuf, String>,
+    pub interfaces: BTreeMap<PathBuf, String>,
+    pub settings: String,
+}
+#[derive(Serialize, Deserialize)]
+struct Snapshot {
+    version: u8,
+    index: Index,
+    coverage: Coverage,
+}
+
+fn references(tokens: TokenStream, out: &mut Names) {
+    for token in tokens {
+        match token {
+            TokenTree::Group(g) => references(g.stream(), out),
+            TokenTree::Ident(i) => {
+                out.insert(i.to_string());
+            }
+            _ => {}
+        }
+    }
+}
+
+struct Extract<'a> {
+    path: &'a Path,
+    text: &'a str,
+    items: &'a mut BTreeMap<String, Symbol>,
+}
+impl Extract<'_> {
+    fn record(
+        &mut self,
+        scope: &str,
+        name: &str,
+        kind: &str,
+        span: Span,
+        signature: TokenStream,
+        body: Option<Span>,
+    ) -> Result<()> {
+        let id = format!("{}#{scope}{name}", self.path.display());
+        let mut uses = Names::new();
+        let text = self
+            .text
+            .get(span.byte_range())
+            .context("invalid source range")?;
+        references(
+            text.parse()
+                .map_err(|_| anyhow::anyhow!("could not index {id}"))?,
+            &mut uses,
+        );
+        let value = Symbol {
+            name: name.into(),
+            kind: kind.into(),
+            file: self.path.into(),
+            first: span.start().line,
+            last: span.end().line,
+            interface: digest(signature.to_string()),
+            body: digest(
+                self.text
+                    .get(body.unwrap_or(span).byte_range())
+                    .context("invalid function range")?,
+            ),
+            uses,
+        };
+        // cfg-gated variants can have the same qualified name.
+        let mut key = id.clone();
+        let mut i = 1;
+        while self.items.contains_key(&key) {
+            i += 1;
+            key = format!("{id}@{i}");
+        }
+        self.items.insert(key, value);
+        Ok(())
+    }
+    fn walk(&mut self, scope: &str, items: &mut [Item]) -> Result<()> {
+        for item in items {
+            let span = item.span();
+            match item {
+                Item::Fn(f) => {
+                    self.record(
+                        scope,
+                        &f.sig.ident.to_string(),
+                        "fn",
+                        span,
+                        f.sig.to_token_stream(),
+                        Some(f.block.span()),
+                    )?;
+                    f.block.stmts.clear();
+                }
+                Item::Impl(i) => {
+                    let ns = format!("{scope}{}::", i.self_ty.to_token_stream());
+                    for method in &mut i.items {
+                        if let ImplItem::Fn(f) = method {
+                            self.record(
+                                &ns,
+                                &f.sig.ident.to_string(),
+                                "fn",
+                                f.span(),
+                                f.sig.to_token_stream(),
+                                Some(f.block.span()),
+                            )?;
+                            f.block.stmts.clear();
+                        }
+                    }
+                }
+                Item::Mod(m) => {
+                    if let Some((_, children)) = &mut m.content {
+                        self.walk(&format!("{scope}{}::", m.ident), children)?;
+                    }
+                }
+                other => {
+                    let (name, kind) = match other {
+                        Item::Enum(t) => (&t.ident, "enum"),
+                        Item::Struct(t) => (&t.ident, "struct"),
+                        Item::Type(t) => (&t.ident, "type"),
+                        Item::Const(t) => (&t.ident, "const"),
+                        Item::Static(t) => (&t.ident, "static"),
+                        Item::Trait(t) => (&t.ident, "trait"),
+                        _ => continue,
+                    };
+                    let name = name.to_string();
+                    self.record(scope, &name, kind, span, other.to_token_stream(), None)?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+fn collect(dir: &Path, paths: &mut Vec<PathBuf>) -> Result<()> {
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        if matches!(
+            entry.file_name().to_str(),
+            Some("target" | ".git" | ".trame")
+        ) {
+            continue;
+        }
+        let ty = entry.file_type()?;
+        ensure!(!ty.is_symlink(), "unsupported symlink {}", path.display());
+        if ty.is_dir() {
+            collect(&path, paths)?;
+        } else if ty.is_file() {
+            paths.push(path);
+        }
+    }
+    Ok(())
+}
+
+pub fn index(root: &Path, package: &str) -> Result<Index> {
+    let graph = Graph::scan(root)?;
+    ensure!(
+        graph.packages.contains_key(package),
+        "unknown package {package}"
+    );
+    let mut todo = vec![package];
+    let mut seen = BTreeSet::new();
+    let mut files = BTreeMap::new();
+    let mut interfaces = BTreeMap::new();
+    let mut symbols = BTreeMap::new();
+    while let Some(name) = todo.pop() {
+        if !seen.insert(name) {
+            continue;
+        }
+        let member = &graph.packages[name];
+        todo.extend(member.dependencies.iter().map(|s| s.as_str()));
+        let mut all = Vec::new();
+        let dir = root.join(&member.directory);
+        collect(&dir, &mut all)?;
+        for path in all {
+            let relative = path.strip_prefix(root)?.to_path_buf();
+            let bytes = fs::read(&path)?;
+            files.insert(relative.clone(), digest(&bytes));
+            if name == package
+                && relative.starts_with(member.directory.join("src"))
+                && path.extension().is_some_and(|s| s == "rs")
+            {
+                let text = std::str::from_utf8(&bytes)?;
+                let mut file = syn::parse_file(text)
+                    .map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
+                Extract {
+                    path: &relative,
+                    text,
+                    items: &mut symbols,
+                }
+                .walk("", &mut file.items)?;
+                interfaces.insert(relative, digest(file.to_token_stream().to_string()));
+            }
+        }
+    }
+    for path in [
+        "Cargo.toml",
+        "Cargo.lock",
+        ".cargo/config",
+        ".cargo/config.toml",
+        "rust-toolchain.toml",
+        "rust-toolchain",
+    ] {
+        if root.join(path).exists() {
+            files.insert(path.into(), digest(fs::read(root.join(path))?));
+        }
+    }
+    let mut names: BTreeMap<String, Names> = BTreeMap::new();
+    for (id, s) in &symbols {
+        names.entry(s.name.clone()).or_default().insert(id.clone());
+    }
+    for (id, s) in &mut symbols {
+        s.uses = s
+            .uses
+            .iter()
+            .filter_map(|n| names.get(n))
+            .flatten()
+            .filter(|x| *x != id)
+            .cloned()
+            .collect();
+    }
+    let rustc = output(Command::new("rustc").arg("-vV").current_dir(root))?;
+    let env: Vec<_> = [
+        "RUSTFLAGS",
+        "CARGO_BUILD_TARGET",
+        "CARGO_ENCODED_RUSTFLAGS",
+        "RUSTUP_TOOLCHAIN",
+        "RUSTC",
+    ]
+    .map(|k| std::env::var(k).ok())
+    .into_iter()
+    .collect();
+    let settings = digest(serde_json::to_vec(&(rustc, env, graph))?);
+    Ok(Index {
+        package: package.into(),
+        symbols,
+        files,
+        interfaces,
+        settings,
+    })
+}
+
+pub fn record(root: &Path, package: &str, path: &Path) -> Result<()> {
+    let before = index(root, package)?;
+    let coverage = coverage::collect(root, package)?;
+    ensure!(
+        before == index(root, package)?,
+        "workspace changed during recording"
+    );
+    let snapshot = Snapshot {
+        version: 1,
+        index: before,
+        coverage,
+    };
+    save(path, &serde_json::to_vec_pretty(&snapshot)?)
+}
+
+#[derive(Serialize, Debug)]
+pub struct Selection {
+    pub package: String,
+    pub changed: Names,
+    pub impacted: Names,
+    pub tests: Names,
+    pub priority: Vec<String>,
+    pub fallback: Option<String>,
+    pub total: usize,
+}
+fn select(old: &Snapshot, new: &Index) -> Selection {
+    let base = &old.index;
+    let cov = &old.coverage;
+    let mut plan = Selection {
+        package: new.package.clone(),
+        changed: Names::new(),
+        impacted: Names::new(),
+        tests: Names::new(),
+        priority: vec![],
+        fallback: None,
+        total: cov.tests.len(),
+    };
+    let full = |mut p: Selection, why: &str| {
+        p.fallback = Some(why.into());
+        p.tests = cov.tests.clone();
+        p.priority = cov.tests.iter().cloned().collect();
+        p
+    };
+    if base.settings != new.settings {
+        return full(plan, "toolchain, options or dependency graph changed");
+    }
+    if base.interfaces != new.interfaces || base.symbols.keys().ne(new.symbols.keys()) {
+        return full(plan, "declaration, signature, layout or test set changed");
+    }
+    for file in base.files.keys().chain(new.files.keys()) {
+        if base.files.get(file) == new.files.get(file) {
+            continue;
+        }
+        if !base.interfaces.contains_key(file) {
+            return full(plan, "dependency or non-library input changed");
+        }
+        let mut found = false;
+        for (id, s) in &base.symbols {
+            if s.file == *file && s.body != new.symbols[id].body {
+                plan.changed.insert(id.clone());
+                found = true;
+            }
+        }
+        if !found {
+            return full(plan, "change outside indexed bodies");
+        }
+    }
+    plan.impacted = plan.changed.clone();
+    loop {
+        let n = plan.impacted.len();
+        for (id, s) in base.symbols.iter().chain(&new.symbols) {
+            if !s.uses.is_disjoint(&plan.impacted) {
+                plan.impacted.insert(id.clone());
+            }
+        }
+        if n == plan.impacted.len() {
+            break;
+        }
+    }
+    let mut scores = BTreeMap::<String, usize>::new();
+    for id in &plan.impacted {
+        let sym = &base.symbols[id];
+        let mut hits = Names::new();
+        if let Some(lines) = cov.files.get(&sym.file) {
+            for (_, names) in lines.range(sym.first..=sym.last) {
+                hits.extend(names.iter().cloned());
+            }
+        }
+        if hits.is_empty() && plan.changed.contains(id) {
+            return full(plan, "no coverage for a changed body");
+        }
+        if plan.changed.contains(id) {
+            for name in &hits {
+                *scores.entry(name.clone()).or_default() += 1;
+            }
+        }
+        plan.tests.extend(hits);
+    }
+    plan.priority = plan.tests.iter().cloned().collect();
+    plan.priority
+        .sort_by_key(|test| std::cmp::Reverse(scores.get(test).copied().unwrap_or_default()));
+    plan
+}
+
+fn execute(root: &Path, package: &str, tests: Option<&Names>) -> Result<(Names, Names)> {
+    if tests.is_some_and(Names::is_empty) {
+        return Ok((Names::new(), Names::new()));
+    }
+    let mut cmd = Command::new("cargo");
+    cmd.current_dir(root).args([
+        "test",
+        "--frozen",
+        "--lib",
+        "-p",
+        package,
+        "--",
+        "--format",
+        "pretty",
+        "--test-threads=1",
+    ]);
+    if let Some(names) = tests {
+        cmd.arg("--exact").args(names);
+    }
+    let result = cmd.output()?;
+    let log = String::from_utf8_lossy(&result.stdout);
+    let mut ran = Names::new();
+    let mut failed = Names::new();
+    for line in log.lines() {
+        let Some((name, result)) = line
+            .strip_prefix("test ")
+            .and_then(|s| s.rsplit_once(" ... "))
+        else {
+            continue;
+        };
+        if result == "ok" || result == "FAILED" {
+            ran.insert(name.to_owned());
+        }
+        if result == "FAILED" {
+            failed.insert(name.to_owned());
+        }
+    }
+    ensure!(
+        !ran.is_empty() && result.status.success() == failed.is_empty(),
+        "test harness failed or returned no results\n{}\n{log}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    if let Some(expected) = tests {
+        ensure!(&ran == expected, "test names changed during execution");
+    }
+    Ok((ran, failed))
+}
+
+pub fn analyze(root: &Path, path: &Path, mode: &str) -> Result<()> {
+    let snapshot: Snapshot = serde_json::from_slice(&fs::read(path)?)?;
+    ensure!(
+        snapshot.version == 1
+            && snapshot.coverage.version == 1
+            && snapshot.index.package == snapshot.coverage.package,
+        "invalid snapshot"
+    );
+    ensure!(
+        !snapshot.coverage.tests.is_empty()
+            && snapshot
+                .coverage
+                .files
+                .values()
+                .flat_map(|lines| lines.values())
+                .all(|hits| hits.is_subset(&snapshot.coverage.tests)),
+        "invalid coverage"
+    );
+    let current = index(root, &snapshot.index.package)?;
+    let plan = select(&snapshot, &current);
+    if mode == "affected" {
+        println!("{}", serde_json::to_string_pretty(&plan)?);
+        return Ok(());
+    }
+    let selected = if plan.fallback.is_some() {
+        None
+    } else {
+        Some(&plan.tests)
+    };
+    let (ran, failures) = execute(root, &plan.package, selected)?;
+    let (all, full_failures) = if mode == "qualify" {
+        execute(root, &plan.package, None)?
+    } else {
+        (ran.clone(), failures.clone())
+    };
+    let missed: Names = full_failures.difference(&failures).cloned().collect();
+    let unstable: Names = failures.difference(&full_failures).cloned().collect();
+    let report = serde_json::json!({"selection":plan,"selected_run":ran.len(),"reference_run":if mode=="qualify"{Some(all.len())}else{None},
+        "failures":failures,"missed":missed,"unstable":unstable});
+    println!("{}", serde_json::to_string_pretty(&report)?);
+    ensure!(
+        current == index(root, &plan.package)?,
+        "sources changed during test execution"
+    );
+    if mode == "qualify" && plan.fallback.is_none() && all != snapshot.coverage.tests {
+        bail!("active test set changed, record again");
+    }
+    ensure!(
+        missed.is_empty() && failures.is_empty(),
+        "regression, missed failure or unstable test"
+    );
+    Ok(())
+}

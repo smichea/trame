@@ -20,3 +20,21 @@ fn output(cmd: &mut Command) -> Result<Vec<u8>> {
     );
     Ok(result.stdout)
 }
+pub mod impact;
+
+pub fn digest(bytes: impl AsRef<[u8]>) -> String {
+    blake3::hash(bytes.as_ref()).to_hex().to_string()
+}
+
+pub fn save(path: &std::path::Path, data: &[u8]) -> Result<()> {
+    use std::io::Write;
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(std::path::Path::new("."));
+    let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
+    tmp.write_all(data)?;
+    tmp.as_file_mut().sync_all()?;
+    tmp.persist(path)?;
+    Ok(())
+}

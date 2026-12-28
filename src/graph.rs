@@ -15,8 +15,8 @@ pub struct Graph {
 
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
 pub struct Package {
-    directory: PathBuf,
-    dependencies: BTreeSet<String>,
+    pub(crate) directory: PathBuf,
+    pub(crate) dependencies: BTreeSet<String>,
 }
 
 #[derive(Deserialize)]

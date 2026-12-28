@@ -30,17 +30,22 @@ subprocess.run({cargo!r} + ['--quiet'], check=True)
 """
 
 
-def check_mutation(root, file, old, new, expected):
+def check_mutation(cli, snapshot, root, file, old, new, expected):
     path = root / file
     original = path.read_text()
     if original.count(old) != 1:
         raise RuntimeError(f"mutation site changed in {file}")
     try:
         path.write_text(original.replace(old, new))
-        result = subprocess.run(CARGO, cwd=root, text=True, capture_output=True)
-        if result.returncode == 0 or f"{expected} ... FAILED" not in result.stdout:
+        result = subprocess.run([cli, "qualify", ".", snapshot], cwd=root,
+                                text=True, capture_output=True)
+        if not result.stdout:
+            raise RuntimeError(result.stderr)
+        report = json.loads(result.stdout)
+        if (result.returncode == 0 or report["missed"] or report["unstable"]
+                or not any(name.endswith(expected) for name in report["failures"])):
             raise RuntimeError(f"mutation missed or failed to build\n{result.stdout}\n{result.stderr}")
-        print(f"Detected by {expected}", flush=True)
+        print(json.dumps(report), flush=True)
     finally:
         path.write_text(original)
 
@@ -90,10 +95,12 @@ def run():
             'rust-version="1.90"\nrepository="https://github.com/smichea/osage"\n')
         subprocess.run(["cargo","generate-lockfile","--offline"],cwd=demo,check=True)
         trame("test", ".", DETAIL, cwd=demo)
-        check_mutation(demo,DETAIL,"if step.cost.0 > budget.triangles - triangles",
+        snapshot = out / "geometry.json"
+        trame("record", ".", "osage-geometry", snapshot, cwd=demo)
+        check_mutation(cli,snapshot,demo,DETAIL,"if step.cost.0 > budget.triangles - triangles",
                        "if step.cost.0 >= budget.triangles - triangles",
                        "exact_floor_and_overflow_never_return_a_partial_plan")
-        check_mutation(demo,RULES,"value.is_finite() && value >= 0.0","value >= 0.0",
+        check_mutation(cli,snapshot,demo,RULES,"value.is_finite() && value >= 0.0","value >= 0.0",
                        "infinite_pixel_target_is_invalid_even_for_an_empty_view")
         (demo/"edit.py").write_text(EDIT.format(path=DETAIL,cargo=CARGO))
         trame("bench",out/"edits.jsonl","geometry-edit-v1",str(args.samples),

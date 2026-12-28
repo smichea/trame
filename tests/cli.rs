@@ -217,3 +217,51 @@ fn paired_runs_use_balanced_order_and_keep_raw_samples() {
     assert_eq!(rows["ratio_quartiles"].as_array().unwrap().len(), 3);
     assert_eq!(rows["order"], "AB BA");
 }
+
+#[test]
+#[ignore = "requires llvm-profdata and llvm-cov matching rustc"]
+fn qualify_checks_real_failures_against_selection_and_falls_back() {
+    use serde_json::{Value, json};
+    let project = workspace();
+    let dir = project.path();
+    let lib = dir.join("math/src/lib.rs");
+    let source = "pub fn cost() -> u32 { 12 }\n#[test] fn check(){ assert_eq!(cost(),12); }\n#[test] fn other(){ assert_eq!(1 + 1,2); }\n";
+    fs::write(&lib, source).unwrap();
+    ok(trame(dir, &["record", ".", "math", "history.json"]));
+    let report = |mode: &str, success: bool| {
+        let run = trame(dir, &[mode, ".", "history.json"]);
+        assert_eq!(
+            run.status.success(),
+            success,
+            "{}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+        serde_json::from_slice::<Value>(&run.stdout).unwrap()
+    };
+    assert_eq!(report("quick", true)["selected_run"], 0);
+    fs::write(&lib, source.replace("{ 12 }", "{ 6 * 2 }")).unwrap();
+    let clean = report("qualify", true);
+    assert_eq!(clean["selected_run"], 1);
+    assert_eq!(clean["reference_run"], 2);
+    assert_eq!(clean["selection"]["tests"], json!(["check"]));
+    fs::write(&lib, source.replace("{ 12 }", "{ 13 }")).unwrap();
+    let bad = report("qualify", false);
+    assert_eq!(bad["failures"], json!(["check"]));
+    assert_eq!(bad["missed"], json!([]));
+    let snapshot = dir.join("history.json");
+    let mut stale: Value = serde_json::from_slice(&fs::read(&snapshot).unwrap()).unwrap();
+    for hits in stale["coverage"]["files"]["math/src/lib.rs"]
+        .as_object_mut()
+        .unwrap()
+        .values_mut()
+    {
+        *hits = json!(["other"]);
+    }
+    fs::write(&snapshot, stale.to_string()).unwrap();
+    assert_eq!(report("qualify", false)["missed"], json!(["check"]));
+    fs::write(&lib, source.replace("u32", "u64")).unwrap();
+    assert!(report("affected", true)["fallback"].is_string());
+    fs::write(&lib, source).unwrap();
+    fs::write(dir.join("math/input.trame"), "type Value = finite(0)").unwrap();
+    assert!(report("affected", true)["fallback"].is_string());
+}
