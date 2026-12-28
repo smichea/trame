@@ -1,0 +1,5 @@
+type Frames = finite(0) unit frame
+type FrameRate = finite(1) unit frame_per_second
+type Seconds = finite(0) unit second
+fn elapsed(count: Frames, rate: FrameRate) -> Seconds = count / rate
+case elapsed(120,60) = 2

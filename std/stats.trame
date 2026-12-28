@@ -1,0 +1,30 @@
+fn sum(xs: Array<Num>) -> Num {
+    let mut total = 0;
+    for x in xs { total = total + x; }
+    total
+}
+
+fn mean(xs: Array<Num>) -> Num { sum(xs) / len(xs) }
+
+fn sorted(xs: Array<Num>) -> Array<Num> {
+    let mut data = xs;
+    let mut i = 1;
+    while i < len(data) {
+        let v = data[i];
+        let mut j = i;
+        while j > 0 && data[j - 1] > v {
+            data[j] = data[j - 1];
+            j = j - 1;
+        }
+        data[j] = v;
+        i = i + 1;
+    }
+    data
+}
+
+fn median(xs: Array<Num>) -> Num {
+    check(len(xs) > 0);
+    let ys = sorted(xs);
+    let i = floor(len(ys) / 2);
+    if len(ys) % 2 == 0 { ys[i - 1] / 2 + ys[i] / 2 } else { ys[i] }
+}

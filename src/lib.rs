@@ -49,7 +49,9 @@ pub fn save(path: &std::path::Path, data: &[u8]) -> Result<()> {
 }
 pub mod application;
 pub mod assistant;
+pub mod interop;
 pub mod native;
 pub mod objects;
+pub mod packages;
 pub mod proposal;
 pub mod validation;

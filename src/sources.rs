@@ -11,6 +11,7 @@ use std::{
 #[derive(Default, Serialize)]
 pub struct Sources {
     pub files: BTreeMap<PathBuf, String>,
+    pub standard: BTreeSet<String>,
     pub imports: BTreeMap<PathBuf, Vec<PathBuf>>,
     #[serde(skip)]
     pub text: String,
@@ -56,6 +57,29 @@ impl Sources {
             if let Some(raw) = s.strip_prefix("use ") {
                 let name: String = serde_json::from_str(raw.trim())
                     .context("expected use followed by a quoted .trame path")?;
+                if let Some(unit) = name.strip_prefix("std:") {
+                    deps.push(PathBuf::from(&name));
+                    if self.standard.insert(unit.into()) {
+                        self.text.push('\n');
+                        self.text.push_str(crate::packages::standard(unit)?);
+                        self.text.push('\n');
+                    }
+                    continue;
+                }
+                if let Some(unit) = name.strip_prefix("pkg:") {
+                    let lock = root.join("trame.lock");
+                    let hash = digest(fs::read(&lock)?);
+                    let (dep, checksum) = crate::packages::resolve(root, unit)?;
+                    let key = dep.strip_prefix(root)?.to_owned();
+                    self.visit(root, &dep)?;
+                    ensure!(
+                        self.files[&key] == checksum,
+                        "package changed during resolution"
+                    );
+                    self.files.insert("trame.lock".into(), hash);
+                    deps.push(key);
+                    continue;
+                }
                 let dep = Path::new(&name);
                 ensure!(
                     dep.is_relative() && dep.extension().is_some_and(|s| s == "trame"),

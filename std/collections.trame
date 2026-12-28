@@ -1,0 +1,8 @@
+fn first<T>(xs: Array<T>) -> T { xs[0] }
+fn last<T>(xs: Array<T>) -> T { xs[len(xs) - 1] }
+fn empty<T>(xs: Array<T>) -> Bool { len(xs) == 0 }
+fn contains_text(xs: Array<Text>, value: Text) -> Bool {
+    let mut found = false;
+    for x in xs { if x == value { found = true; } }
+    found
+}

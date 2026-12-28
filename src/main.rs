@@ -28,6 +28,8 @@ const HELP: &str = concat!("Trame ",env!("CARGO_PKG_VERSION"),"
 
   trame app build SOURCE OUTPUT [--static]  Generate a native application
   trame app check|run SOURCE [ARGS]         Check or execute a block program
+  trame pkg init|add|update|remove|list|verify DIR [ARGS]
+  trame export SOURCE NEW_DIRECTORY        Static C and Rust library
   trame doctor                             Report installed tools and built features
   trame validate DIRECTORY [--native]      Check project, replay and native results
   trame init NEW_DIRECTORY                 Create a runnable project
@@ -202,6 +204,11 @@ fn cli() -> Result<()> {
                 _ => bail!("expected app check or app run"),
             }
         }
+        ("pkg", rest) => println!("{}", trame::packages::command(rest)?),
+        ("export", [file, dir]) => println!(
+            "{}",
+            trame::interop::export(Path::new(file), Path::new(dir))?
+        ),
         ("doctor", []) => println!(
             "{}",
             serde_json::to_string_pretty(&trame::validation::doctor())?
