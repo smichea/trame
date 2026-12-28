@@ -1,0 +1,11 @@
+# A read propagates the env effect to callers. Invalid input returns None.
+type Pixels = finite(0)
+type Retention = finite(1)
+const DEFAULT_TARGET: Pixels = 1
+fn read_pixels() -> Pixels ! env = env(TRAME_PIXELS)
+fn target() -> Pixels ! env = read_pixels()
+fn retained(p: Pixels, r: Retention) -> Pixels = p / r
+accept Pixels 0
+reject Pixels nan
+reject Pixels inf
+reject Retention 0.99

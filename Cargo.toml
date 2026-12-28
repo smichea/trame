@@ -1,0 +1,12 @@
+[package]
+name = "trame"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Explore dependency-aware development and regression testing for Rust workspaces"
+
+[dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
