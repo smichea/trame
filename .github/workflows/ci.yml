@@ -1,0 +1,25 @@
+name: Trame
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy,llvm-tools-preview && rustup default stable
+      - name: Select matching LLVM coverage tools
+        run: |
+          echo "$(rustc --print sysroot)/lib/rustlib/$(rustc -vV | sed -n 's/^host: //p')/bin" >> "$GITHUB_PATH"
+      - run: cargo fetch --locked
+      - run: cargo fmt --all --check
+      - run: cargo clippy --frozen --all-targets -- -D warnings
+      - run: cargo test --frozen --all-targets -- --include-ignored --test-threads=2
+      - run: cargo test --frozen --doc
+      - run: cargo build --frozen --release
+      - run: target/release/trame check examples/settings.trame
