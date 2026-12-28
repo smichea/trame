@@ -5,7 +5,7 @@ use std::{
     process::{Command, Stdio},
 };
 const CLI: &str = env!("CARGO_BIN_EXE_trame");
-const CODE: &str = "pub fn accept(a:u32)->bool {if a>0 && a<4 {return true;} false}\n#[test] fn checks(){assert!(!accept(0));assert!(accept(3));assert!(!accept(4));}\n#[test] #[should_panic] fn independent(){panic!(\"expected\");}\n";
+const CODE: &str = "pub fn accept(a:u32)->bool {if a>0 && a<4 {return true;} false}\n#[test] fn checks(){assert!(!accept(0));assert!(accept(3));assert!(!accept(4));}\n#[test] #[should_panic] fn independent(){std::thread::sleep(std::time::Duration::from_millis(80));panic!(\"expected\");}\n";
 fn fixture() -> tempfile::TempDir {
     let t = tempfile::tempdir().unwrap();
     let dir = t.path();
@@ -81,11 +81,19 @@ fn harness_rechecks_sources_and_never_uses_stale_success() {
     fs::write(&src, CODE.replace("a<4", "a<=3")).unwrap();
     assert_eq!(request("quick")["selected_run"], 1);
     assert_eq!(request("quick")["reused"], true);
-    assert_eq!(request("full")["selected_run"], 2);
+    let local = request("local");
+    assert_eq!(local["profile"], "local");
+    assert_eq!(local["reused"], false);
+    assert_eq!(request("local")["reused"], true);
+    let full = request("full");
+    assert_eq!(full["profile"], "test");
+    assert_eq!(full["selected_run"], 2);
     fs::write(&src, "fn bad(").unwrap();
     assert!(request("quick")["error"].is_string());
     fs::write(&src, CODE.replace("a<4", "a<=4")).unwrap();
-    let fault = request("qualify");
+    let fault = request("certify");
+    assert_eq!(fault["profile"], "local");
+    assert_eq!(fault["reference_run"], 2);
     assert_eq!(fault["failures"], json!(["checks"]));
     assert_eq!(fault["missed"], json!([]));
     assert_eq!(fault["reused"], false);

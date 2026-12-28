@@ -20,7 +20,10 @@ fn inside(root: &Path, rel: &str) -> Result<PathBuf> {
 
 pub fn daily(root: &Path, mode: &str) -> Result<Value> {
     ensure!(
-        matches!(mode, "check" | "record" | "quick" | "qualify" | "full"),
+        matches!(
+            mode,
+            "check" | "record" | "local" | "certify" | "quick" | "qualify" | "full"
+        ),
         "invalid daily operation"
     );
     let root = root.canonicalize()?;
@@ -86,7 +89,7 @@ pub fn daily(root: &Path, mode: &str) -> Result<Value> {
                 let snapshot =
                     load(&file).context("run daily record on a known good revision first")?;
                 ensure!(snapshot.index.package == *name, "snapshot package mismatch");
-                if mode == "quick"
+                if matches!(mode, "quick" | "local")
                     && unchanged(&root, &snapshot.index)?
                     && index(&root, name)?.settings == snapshot.index.settings
                 {

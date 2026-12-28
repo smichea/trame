@@ -12,7 +12,31 @@ pub(super) struct Harness {
 }
 impl Harness {
     pub(super) fn compile(root: &Path, package: &str) -> Result<Self> {
-        let build = output(Command::new("cargo").current_dir(root).args([
+        Self::profile(root, package, false)
+    }
+    fn profile(root: &Path, package: &str, local: bool) -> Result<Self> {
+        let mut cargo = Command::new("cargo");
+        cargo.current_dir(root);
+        if local {
+            // Keep the normal Cargo target and its complete reference executable warm.
+            // Only this library gets cheaper codegen. Do not disable overflow checks.
+            ensure!(
+                package
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')),
+                "bad package name"
+            );
+            for option in ["opt-level=0", "debug=0", "incremental=true"] {
+                cargo
+                    .arg("--config")
+                    .arg(format!("profile.test.package.{package}.{option}"));
+            }
+            cargo.env(
+                "CARGO_TARGET_DIR",
+                root.canonicalize()?.join("target/trame/local"),
+            );
+        }
+        let build = output(cargo.args([
             "test",
             "--frozen",
             "--lib",
@@ -51,6 +75,8 @@ impl Harness {
 }
 
 struct Generation {
+    fast: bool,
+    local: bool,
     index: Index,
     harness: Harness,
     plan: Selection,
@@ -66,24 +92,47 @@ impl Server<'_> {
     fn handle(&mut self, req: &Value) -> Result<Value> {
         let mode = req["op"].as_str().context("missing op")?;
         ensure!(
-            matches!(mode, "quick" | "full" | "qualify" | "smart" | "reload"),
+            matches!(
+                mode,
+                "quick" | "full" | "qualify" | "smart" | "reload" | "local" | "certify"
+            ),
             "unknown test operation"
         );
         let start = std::time::Instant::now();
+        let local = matches!(mode, "local" | "certify");
         let reuse = mode != "reload"
             && match &self.generation {
-                Some(g) => unchanged(self.root, &g.index)?,
+                Some(g) => g.local == local && unchanged(self.root, &g.index)?,
                 None => false,
             };
         if !reuse {
+            let base = &self.snapshot.index;
+            let known = local
+                && self
+                    .generation
+                    .as_ref()
+                    .is_some_and(|g| g.index.settings == base.settings);
             let failed = self.generation.take().map(|g| g.failed).unwrap_or_default();
-            let index = refresh(
-                self.root,
-                &self.snapshot.index.package,
-                Some(&self.snapshot.index),
-            )?;
+            let index = match if known {
+                bodies(self.root, base)?
+            } else {
+                None
+            } {
+                Some(index) => index,
+                None => refresh(self.root, &base.package, Some(base))?,
+            };
             let mut plan = select(&self.snapshot, &index);
-            let harness = Harness::compile(self.root, &plan.package)?;
+            let use_local = local
+                && plan.fallback.is_none()
+                && !plan.tests.is_empty()
+                && plan.selected_ns * 4 < plan.total_ns * 3;
+            let mut harness = Harness::profile(self.root, &plan.package, use_local)?;
+            let mut fast = use_local;
+            if fast && harness.active != self.snapshot.coverage.tests {
+                plan.fallback = Some("test set differs with local profile".into());
+                harness = Harness::compile(self.root, &plan.package)?;
+                fast = false;
+            }
             ensure!(
                 unchanged(self.root, &index)?,
                 "inputs changed while compiling tests"
@@ -97,6 +146,8 @@ impl Server<'_> {
             }
             self.counter += 1;
             self.generation = Some(Generation {
+                fast,
+                local,
                 index,
                 harness,
                 plan,
@@ -109,13 +160,14 @@ impl Server<'_> {
         // Small expected savings do not justify filtering or its risk.
         if mode == "full"
             || mode == "reload"
+            || (local && !g.fast)
             || (mode == "smart"
                 && (names.is_empty() || g.plan.selected_ns * 4 >= g.plan.total_ns * 3))
         {
             names = g.harness.active.clone();
         }
         let failures = g.harness.run(&names)?;
-        let reference = if mode == "qualify" {
+        let reference = if matches!(mode, "qualify" | "certify") {
             let (all, failed) = execute(self.root, &g.index.package, None)?;
             ensure!(
                 all == g.harness.active,
@@ -148,7 +200,7 @@ impl Server<'_> {
         priority.extend(names.iter().filter(|n| !g.plan.tests.contains(*n)).cloned());
         priority.sort_by_key(|n| !g.failed.contains(n));
         Ok(
-            json!({"ok":g.failed.is_empty(),"generation":self.counter,"reused":reuse,
+            json!({"profile":if g.fast{"local"}else{"test"},"ok":g.failed.is_empty(),"generation":self.counter,"reused":reuse,
             "elapsed_ns":start.elapsed().as_nanos(),"selected_run":names.len(),"total":g.harness.active.len(),
             "reference_run":reference.map(|_|g.harness.active.len()),"failures":failures,"missed":missed,
             "unstable":unstable,"priority":priority,"fallback":g.plan.fallback,"changed":g.plan.changed}),

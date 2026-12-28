@@ -17,7 +17,7 @@ CASES = {
 }
 
 
-def compare(cli, root, package, snapshot, count):
+def compare(cli, root, package, snapshot, count, local=False):
     name, before, valid, broken = CASES[package]
     path = root / "crates" / package / "src" / name
     original = path.read_text()
@@ -28,11 +28,15 @@ def compare(cli, root, package, snapshot, count):
     with subprocess.Popen([cli, "test-server", root, snapshot], text=True,
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE) as runner:
         def request(mode):
+            if local:
+                mode = {"quick":"local", "qualify":"certify"}.get(mode, mode)
             start = time.perf_counter_ns()
             runner.stdin.write(json.dumps({"op":mode})+"\n")
             runner.stdin.flush()
             row = json.loads(runner.stdout.readline())
             row["wall_ns"] = time.perf_counter_ns()-start
+            if local and mode in ("local","certify") and row.get("profile")!="local":
+                raise RuntimeError(row)
             if row.get("error") or row.get("missed") or row.get("unstable"):
                 raise RuntimeError(row)
             return row
@@ -41,9 +45,11 @@ def compare(cli, root, package, snapshot, count):
             first = request("qualify")
             if not (first["ok"] and 0 < first["selected_run"] < first["total"]):
                 raise RuntimeError(first)
+            # A local generation and a regular one use separate harnesses.
+            # Benchmark a local rerun only against a plain Cargo suite.
             for i in range(count):
-                order = ["quick","full","cargo"]
-                for mode in order[i%3:]+order[:i%3]:
+                order = ["quick","cargo"] if local else ["quick","full","cargo"]
+                for mode in order[i%len(order):]+order[:i%len(order)]:
                     if mode == "cargo":
                         start = time.perf_counter_ns()
                         subprocess.run(cargo, cwd=root, capture_output=True, check=True)
@@ -82,7 +88,8 @@ def compare(cli, root, package, snapshot, count):
             path.write_text(original)
     if runner.returncode:
         raise RuntimeError("test server failed")
-    return {"package":package, "first":first, "fault":fault, "samples_ns":samples,
+    samples = {k:v for k,v in samples.items() if v}
+    return {"local":local,"package":package, "first":first, "fault":fault, "samples_ns":samples,
             "median_ms":{k: statistics.median(v)/1e6 for k,v in samples.items()}}
 
 
@@ -92,6 +99,7 @@ def main():
     parser.add_argument("--trame", type=Path, default=Path("target/release/trame"))
     parser.add_argument("--samples", type=int, default=5)
     parser.add_argument("--package", choices=CASES)
+    parser.add_argument("--local",action="store_true",help="measure the local profile and qualify against Cargo")
     args = parser.parse_args()
     if args.samples < 1:
         parser.error("need at least one sample")
@@ -111,7 +119,7 @@ def main():
             snapshot = root/"record.json"
             cli = args.trame.resolve()
             subprocess.run([cli,"record",root,package,snapshot],check=True)
-            print(json.dumps(compare(cli,root,package,snapshot,args.samples)),flush=True)
+            print(json.dumps(compare(cli,root,package,snapshot,args.samples,args.local)),flush=True)
 
 
 if __name__ == "__main__":

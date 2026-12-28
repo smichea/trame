@@ -238,6 +238,10 @@ fn global_inputs(root: &Path, files: &mut BTreeMap<PathBuf, String>) -> Result<(
 // Re-read all inputs after execution, including additions and deletions,
 // without running Cargo, rustc and the Rust parser a second time.
 fn unchanged(root: &Path, before: &Index) -> Result<bool> {
+    Ok(read_inputs(root, before)? == before.files)
+}
+
+fn read_inputs(root: &Path, before: &Index) -> Result<BTreeMap<PathBuf, String>> {
     let mut paths = Vec::new();
     for dir in &before.roots {
         collect(&root.join(dir), &mut paths)?;
@@ -250,7 +254,7 @@ fn unchanged(root: &Path, before: &Index) -> Result<bool> {
         );
     }
     global_inputs(root, &mut files)?;
-    Ok(files == before.files)
+    Ok(files)
 }
 
 pub fn index(root: &Path, package: &str) -> Result<Index> {
@@ -326,8 +330,70 @@ fn refresh(root: &Path, package: &str, old: Option<&Index>) -> Result<Index> {
             }
         }
     }
+    resolve(&mut symbols, &reused);
+    let settings = settings(&rustc, &graph)?;
+    Ok(Index {
+        package: package.into(),
+        symbols,
+        files,
+        interfaces,
+        settings,
+        roots,
+    })
+}
+
+// Reuse the server's previously validated Cargo graph for isolated body edits.
+// Changes to manifests, paths, interface tokens or other packages go through metadata.
+fn bodies(root: &Path, base: &Index) -> Result<Option<Index>> {
+    let files = read_inputs(root, base)?;
+    if files.keys().ne(base.files.keys()) {
+        return Ok(None);
+    }
+    let mut reused = BTreeSet::new();
+    let mut symbols = BTreeMap::new();
+    for (file, hash) in &files {
+        if base.files[file] == *hash {
+            reused.insert(file.clone());
+            continue;
+        }
+        let Some(expected) = base.interfaces.get(file) else {
+            return Ok(None);
+        };
+        let text = fs::read_to_string(root.join(file))?;
+        ensure!(digest(&text) == *hash, "input changed during indexing");
+        let mut ast = syn::parse_file(&text)?;
+        Extract {
+            path: file,
+            text: &text,
+            items: &mut symbols,
+        }
+        .walk("", &mut ast.items)?;
+        if digest(ast.to_token_stream().to_string()) != *expected {
+            return Ok(None);
+        }
+    }
+    symbols.extend(
+        base.symbols
+            .iter()
+            .filter(|(_, s)| reused.contains(&s.file))
+            .map(|(n, s)| (n.clone(), s.clone())),
+    );
+    if symbols.keys().ne(base.symbols.keys()) {
+        return Ok(None);
+    }
+    resolve(&mut symbols, &reused);
+    Ok(Some(Index {
+        symbols,
+        files,
+        interfaces: base.interfaces.clone(),
+        roots: base.roots.clone(),
+        settings: base.settings.clone(),
+        package: base.package.clone(),
+    }))
+}
+fn resolve(symbols: &mut BTreeMap<String, Symbol>, reused: &BTreeSet<PathBuf>) {
     let mut names: BTreeMap<String, Names> = BTreeMap::new();
-    for (id, s) in &symbols {
+    for (id, s) in symbols.iter() {
         names.entry(s.name.clone()).or_default().insert(id.clone());
         if let Some((_, path)) = id.rsplit_once('#')
             && let Some((prefix, _)) = path.rsplit_once("::")
@@ -339,7 +405,7 @@ fn refresh(root: &Path, package: &str, old: Option<&Index>) -> Result<Index> {
                 .insert(id.clone());
         }
     }
-    for (id, s) in &mut symbols {
+    for (id, s) in symbols.iter_mut() {
         if reused.contains(&s.file) {
             continue;
         }
@@ -352,6 +418,8 @@ fn refresh(root: &Path, package: &str, old: Option<&Index>) -> Result<Index> {
             .cloned()
             .collect();
     }
+}
+fn settings(rustc: &[u8], graph: &Graph) -> Result<String> {
     let env: Vec<_> = [
         "RUSTFLAGS",
         "CARGO_BUILD_TARGET",
@@ -363,14 +431,7 @@ fn refresh(root: &Path, package: &str, old: Option<&Index>) -> Result<Index> {
     .into_iter()
     .collect();
     let settings = digest(serde_json::to_vec(&("index-v2", rustc, env, graph))?);
-    Ok(Index {
-        package: package.into(),
-        symbols,
-        files,
-        interfaces,
-        settings,
-        roots,
-    })
+    Ok(settings)
 }
 
 pub fn record(root: &Path, package: &str, path: &Path) -> Result<()> {
