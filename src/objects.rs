@@ -3,7 +3,7 @@
 use crate::{
     digest, emit,
     language::{self, Item, Op, Program},
-    output, save,
+    save,
 };
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
@@ -11,7 +11,6 @@ use std::{
     collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
-    process::Command,
 };
 
 #[derive(Serialize)]
@@ -22,10 +21,8 @@ pub struct Objects {
     pub target: String,
 }
 
-pub(crate) fn compiler() -> Result<String> {
-    Ok(String::from_utf8(output(
-        Command::new("clang").arg("--version"),
-    )?)?)
+pub(crate) fn compiler() -> String {
+    format!("cranelift-x86_64-linux:{}", crate::backend::revision())
 }
 
 pub(crate) fn materialize(
@@ -33,6 +30,7 @@ pub(crate) fn materialize(
     source: &str,
     compiler: &str,
     language: &str,
+    generate: impl FnOnce() -> Result<Vec<u8>>,
 ) -> Result<(PathBuf, bool)> {
     let id = digest(serde_json::to_vec(&(
         "trame-object-v1",
@@ -50,23 +48,7 @@ pub(crate) fn materialize(
     {
         return Ok((object, false));
     }
-    let work = tempfile::tempdir_in(dir)?;
-    let input = work.path().join(if language == "ir" {
-        "unit.ll"
-    } else {
-        "unit.c"
-    });
-    fs::write(&input, source)?;
-    let out = work.path().join("unit.o");
-    output(
-        Command::new("clang")
-            .current_dir(work.path())
-            .args(["-O2", "-fno-fast-math", "-fPIC", "-c", "-x", language])
-            .arg(input.file_name().unwrap())
-            .arg("-o")
-            .arg("unit.o"),
-    )?;
-    let data = fs::read(out)?;
+    let data = generate()?;
     ensure!(!data.is_empty(), "empty object");
     save(&object, &data)?;
     save(&stamp, digest(&data).as_bytes())?;
@@ -75,7 +57,7 @@ pub(crate) fn materialize(
 
 pub fn build(program: &Program, entry: Option<&str>) -> Result<Objects> {
     program.check_cases()?;
-    let target = compiler()?;
+    let target = compiler();
     let dir = language::cache_root()?.join("objects");
     let mut objects = Objects {
         compiled: vec![],
@@ -119,8 +101,10 @@ pub fn build(program: &Program, entry: Option<&str>) -> Result<Objects> {
                 .map(|&name| {
                     s.spawn(move || -> Result<_> {
                         let ir = emit::unit(program, name)?;
-                        materialize(dir, &ir, version, "ir")
-                            .with_context(|| format!("compiling {name}"))
+                        materialize(dir, &ir, version, "ir", || {
+                            crate::backend::unit(program, name)
+                        })
+                        .with_context(|| format!("compiling {name}"))
                     })
                 })
                 .collect::<Vec<_>>();

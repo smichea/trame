@@ -26,6 +26,7 @@ const HELP: &str = concat!("Trame ",env!("CARGO_PKG_VERSION"),"
 
   trame compare PAIRS MAX_PCT -- BASE [ARG ...] --vs CANDIDATE [ARG ...]
 
+  trame app build SOURCE OUTPUT [--static]  Generate a native application
   trame app check|run SOURCE [ARGS]         Check or execute a block program
   trame doctor                             Report installed tools and built features
   trame validate DIRECTORY [--native]      Check project, replay and native results
@@ -180,6 +181,14 @@ fn cli() -> Result<()> {
             println!(
                 "{}",
                 trame::kernel::execute(&module(file)?, name, mode, None, pairs)?
+            );
+        }
+        ("app", [op, file, out, rest @ ..])
+            if op == "build" && (rest.is_empty() || rest == ["--static"]) =>
+        {
+            println!(
+                "{}",
+                trame::native::app(Path::new(file), Path::new(out), !rest.is_empty())?
             );
         }
         ("app", [op, file, rest @ ..]) => {

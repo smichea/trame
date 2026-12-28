@@ -5,7 +5,7 @@ const CLI: &str = env!("CARGO_BIN_EXE_trame");
 const CODE: &str = "type V = finite(0, 10)\nfn pick(x:V,y:V)->V=x\nfn wrap(x:V,y:V)->V=pick(x,y)\nfn spare(x:V)->V=x\n";
 
 #[test]
-#[ignore = "requires clang"]
+#[ignore = "requires system linker"]
 fn incremental_objects_use_call_closure_and_repair_corruption() {
     let t = tempfile::tempdir().unwrap();
     let dir = t.path();

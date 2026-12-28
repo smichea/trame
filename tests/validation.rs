@@ -42,7 +42,7 @@ fn initialized_project_catches_retrospective_change_and_rejects_bad_manifests() 
 }
 
 #[test]
-#[ignore = "requires clang"]
+#[ignore = "requires system linker"]
 fn native_validation_checks_all_pure_calls_and_generated_file() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();

@@ -154,6 +154,10 @@ fn standalone_rust_and_examples_agree() {
 #[test]
 #[ignore = "requires clang"]
 fn llvm_ir_executes_without_rust_and_preserves_input_checks() {
+    // This optional test is for the LLVM export only.
+    if Command::new("clang").arg("--version").output().is_err() {
+        return;
+    }
     let dir = tempfile::tempdir().unwrap();
     let module = Program::parse(&format!(
         "{EXAMPLE}fn wrap(x: Pixels,y: Ratio) -> _ = guarded(x,y)"

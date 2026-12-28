@@ -3,7 +3,7 @@ use std::{fs, process::Command};
 const CLI: &str = env!("CARGO_BIN_EXE_trame");
 
 #[test]
-#[ignore = "requires clang"]
+#[ignore = "requires system linker"]
 fn cli_runs_with_no_toolchain_and_linking_skips_unchanged_programs() {
     let t = tempfile::tempdir().unwrap();
     let dir = t.path();
@@ -61,7 +61,7 @@ fn cli_runs_with_no_toolchain_and_linking_skips_unchanged_programs() {
 }
 
 #[test]
-#[ignore = "requires clang"]
+#[ignore = "requires system linker"]
 fn zero_argument_constants_and_inf_are_valid_and_effects_are_rejected() {
     let tmp = tempfile::tempdir().unwrap();
     let src = tmp.path().join("input.trame");

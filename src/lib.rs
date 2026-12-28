@@ -1,4 +1,5 @@
 //! Rust workspace analysis and a checked numerical compiler.
+mod backend;
 use anyhow::{Context, Result, ensure};
 use std::process::Command;
 

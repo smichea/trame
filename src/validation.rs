@@ -148,7 +148,8 @@ pub fn doctor() -> Value {
     for tool in [
         "cargo",
         "rustc",
-        "clang",
+        "gcc",
+        "ld",
         "llvm-cov",
         "llvm-profdata",
         "nvim",
@@ -169,5 +170,5 @@ pub fn doctor() -> Value {
         tools.insert(tool, version);
     }
     json!({"version":env!("CARGO_PKG_VERSION"),"platform":std::env::consts::OS,
-        "architecture":std::env::consts::ARCH,"gpu_compiled":cfg!(feature="gpu"),"tools":tools})
+        "architecture":std::env::consts::ARCH,"backend":"cranelift","gpu_compiled":cfg!(feature="gpu"),"tools":tools})
 }

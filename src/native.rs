@@ -1,67 +1,20 @@
-//! Produce a standalone CLI for one pure entry point. The generated
-//! translation unit is only for process I/O. Arithmetic comes from Trame IR.
+//! Link cached ELF objects and the prebuilt runtime. No external frontend.
 use crate::{
-    digest,
+    backend, digest,
     language::{self, Program},
     objects, output, save,
 };
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
-use std::{fmt::Write as _, fs, io::Write as _, path::Path, process::Command};
-
-fn launcher(module: &Program, entry: &str) -> Result<String> {
-    let f = module.function(entry)?;
-    ensure!(!f.env, "native entry must be pure");
-    let types = if f.params.is_empty() {
-        "void".to_string()
-    } else {
-        vec!["double"; f.params.len()].join(", ")
-    };
-    let mut c = format!(
-        r#"#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <math.h>
-extern double trame_{entry}({types});
-int main(int argc, char **argv) {{
-    if (argc != {}) {{ fputs("wrong argument count\n",stderr); return 2; }}
-"#,
-        f.params.len() + 1
-    );
-    let mut args = vec![];
-    for (i, (name, ty)) in f.params.iter().enumerate() {
-        let d = module.domain(ty)?;
-        let max = if d.finite {
-            format!("{:?}", d.max.unwrap_or(f64::MAX))
-        } else {
-            "INFINITY".to_string()
-        };
-        let min = d.min;
-        writeln!(
-            c,
-            r#"    const char *s{i}=argv[{}];
-    char *end{i};
-    double x{i}=strtod(s{i},&end{i});
-    if (s{i}==end{i} || *end{i} || (strspn(s{i},"0123456789.+-eE")!=strlen(s{i}) && strcmp(s{i},"inf"))
-        || (!isfinite(x{i}) && strcmp(s{i},"inf")) || !(x{i}>={min:?} && x{i}<={max})) {{
-        fputs("invalid {name} for {ty}\n",stderr); return 2;
-    }}"#,
-            i + 1
-        )?;
-        args.push(format!("x{i}"));
-    }
-    writeln!(
-        c,
-        r#"    double result=trame_{entry}({});
-    if (isnan(result)) puts("none"); else printf("%.17g\n",result);
-    return 0;
-}}"#,
-        args.join(", ")
-    )?;
-    Ok(c)
-}
+use std::{fs, io::Write, path::Path, process::Command};
 
 pub fn build(path: &Path, entry: &str, out: &Path, static_link: bool) -> Result<Value> {
+    link(path, Some(entry), out, static_link)
+}
+pub fn app(path: &Path, out: &Path, static_link: bool) -> Result<Value> {
+    link(path, None, out, static_link)
+}
+fn link(path: &Path, entry: Option<&str>, out: &Path, static_link: bool) -> Result<Value> {
     let path = path.canonicalize()?;
     let parent = out
         .parent()
@@ -100,23 +53,77 @@ pub fn build(path: &Path, entry: &str, out: &Path, static_link: bool) -> Result<
         );
     }
     let source = crate::sources::read(&path)?;
-    let program = Program::parse(&source)?;
-    let c = launcher(&program, entry)?;
-    let objects = objects::build(&program, Some(entry))?;
     let dir = language::cache_root()?.join("objects");
-    let (main, recompiled) = objects::materialize(&dir, &c, &objects.target, "c")?;
-    let key = digest(serde_json::to_vec(&(&objects.files, &main, static_link))?);
+    let (main, recompiled, objects) = if let Some(name) = entry {
+        let program = Program::parse(&source)?;
+        let objects = objects::build(&program, Some(name))?;
+        let f = program.function(name)?;
+        let domains = f
+            .params
+            .iter()
+            .map(|(_, t)| program.domain(t))
+            .collect::<Result<Vec<_>>>()?;
+        let key = serde_json::to_string(&(name, domains))?;
+        let (main, written) =
+            objects::materialize(&dir, &key, &objects.target, "launcher", || {
+                backend::launcher(&program, name)
+            })?;
+        (main, written, objects)
+    } else {
+        let a = crate::application::Application::compile(&source)?;
+        let target = objects::compiler();
+        let (main, written) =
+            objects::materialize(&dir, &source, &target, "app", || backend::application(&a))?;
+        let mut objects = objects::Objects {
+            compiled: vec![],
+            reused: vec![],
+            files: Default::default(),
+            target,
+        };
+        if written {
+            objects.compiled = a.names
+        } else {
+            objects.reused = a.names
+        }
+        (main, written, objects)
+    };
+    let entry = entry.unwrap_or("main");
+    let rt = backend::RUNTIME;
+    let checksum = digest(rt);
+    let archive = dir.join(format!("{checksum}.a"));
+    if fs::read(&archive)
+        .ok()
+        .is_none_or(|b| digest(b) != checksum)
+    {
+        save(&archive, rt)?;
+    }
+    let key = digest(serde_json::to_vec(&(
+        &objects.files,
+        &main,
+        static_link,
+        checksum,
+    ))?);
     let linked = existing.is_none() || previous.as_ref().is_none_or(|p| p["key"] != key);
     if linked {
         let work = tempfile::tempdir_in(&parent)?;
         let dest = work.path().join("app");
-        let mut cmd = Command::new("clang");
+        let mut cmd = Command::new("gcc");
         if static_link {
             cmd.arg("-static");
         }
         output(
             cmd.arg(main)
                 .args(objects.files.values())
+                .arg(archive)
+                .args([
+                    "-Wl,--gc-sections",
+                    "-Wl,-z,noexecstack",
+                    "-lm",
+                    "-lpthread",
+                    "-ldl",
+                    "-lrt",
+                    "-lutil",
+                ])
                 .arg("-o")
                 .arg(&dest),
         )?;
@@ -147,7 +154,7 @@ pub fn build(path: &Path, entry: &str, out: &Path, static_link: bool) -> Result<
         )?;
     }
     Ok(
-        json!({"entry":entry,"output":out,"static":static_link,"linked":linked,
+        json!({"backend":"cranelift","entry":entry,"output":out,"static":static_link,"linked":linked,
         "compiled":objects.compiled,"reused":objects.reused,"launcher_compiled":recompiled}),
     )
 }
