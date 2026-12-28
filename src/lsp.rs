@@ -21,7 +21,10 @@ impl Document {
     fn change(&mut self, source: &str) -> Vec<Value> {
         self.text = source.to_owned();
         self.valid = false;
-        match Program::update(source, &self.program) {
+        match Program::update(source, &self.program).and_then(|(p, stats)| {
+            p.check_cases()?;
+            Ok((p, stats))
+        }) {
             Ok((next, _)) => {
                 self.program = next;
                 self.valid = true;

@@ -8,6 +8,7 @@ use std::fmt::Write;
 use std::sync::Arc;
 
 mod check;
+pub mod debug;
 mod runtime;
 mod session;
 pub mod verify;

@@ -39,6 +39,11 @@ const HELP: &str = concat!("Trame ",env!("CARGO_PKG_VERSION"),"
   trame mutate SOURCE [NEW_REPLAY.json]   Test altered guards and arithmetic
   trame replay SOURCE REPLAY.json         Check observations from a prior version
   trame report GRAPH_OR_SOURCE [LOG.jsonl]   Offline HTML on stdout
+  trame edit SOURCE                       Open the integrated Neovim editor
+  trame debug SOURCE FUNCTION [VALUES ...]   Step, break, continue, restart
+  trame hotspots SOURCE FUNCTION RUNS [VALUES ...]    Timed interpreter steps
+  trame context SOURCE [NAME]              Compact dependency and impact JSON
+  trame mcp SOURCE                         Read-only tools over stdio
   trame lsp                               Language server over stdin and stdout
   trame serve                             Incremental service over JSON lines
   trame compile SOURCE.trame              Compile to Rust on stdout
@@ -167,6 +172,35 @@ fn main() -> Result<()> {
             "{}",
             trame::report::render(Path::new(path), rest.first().map(Path::new))?
         ),
+        ("edit", [file]) => {
+            let source = Path::new(file).canonicalize()?;
+            ensure!(source.is_file(), "expected a file");
+            let temp = tempfile::tempdir()?;
+            let script = temp.path().join("trame.lua");
+            fs::write(&script, include_str!("../editor/trame.lua"))?;
+            let status = Command::new("nvim")
+                .args(["--clean", "-c", "lua dofile(vim.env.TRAME_LUA)", "--"])
+                .arg(source)
+                .env("TRAME_LUA", script)
+                .env("TRAME_EXE", env::current_exe()?)
+                .status()?;
+            ensure!(status.success(), "editor exited with {status}");
+        }
+        ("debug", [file, name, values @ ..]) => {
+            trame::language::debug::serve(&module(file)?, name, values)?
+        }
+        ("hotspots", [file, name, runs, values @ ..]) => println!(
+            "{}",
+            trame::language::debug::hotspots(&module(file)?, name, values, runs.parse()?)?
+        ),
+        ("context", [file, rest @ ..]) if rest.len() <= 1 => println!(
+            "{}",
+            trame::assistant::context(
+                &fs::read_to_string(file)?,
+                rest.first().map(String::as_str)
+            )?
+        ),
+        ("mcp", [file]) => trame::assistant::mcp(Path::new(file))?,
         ("lsp", []) => trame::lsp::serve()?,
         ("serve", []) => trame::project::serve()?,
         ("inspect", [file, query @ ..]) if query.len() <= 1 => {

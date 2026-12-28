@@ -116,3 +116,76 @@ fn offline_html_escapes_labels_and_omits_raw_commands() {
     assert!(html.contains("\\u003c/script>"));
     assert!(html.contains("retained"));
 }
+
+#[test]
+fn mcp_routes_only_pure_tools_to_the_bound_source() {
+    let mut child = Command::new(CLI)
+        .args(["mcp", "examples/geometry.trame"])
+        .env("TRAME_PIXELS", "1234")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut writer = child.stdin.take().unwrap();
+    for request in [
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{}}}),
+        json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+        json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
+        json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"trame_context","arguments":{"name":"retained"}}}),
+        json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"trame_run","arguments":{"name":"retained","args":["12","4"]}}}),
+        json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"trame_run","arguments":{"name":"target","args":[]}}}),
+        json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"trame_context","arguments":{"path":"other.trame"}}}),
+        json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"trame_verify"}}),
+    ] {
+        writeln!(writer, "{request}").unwrap();
+    }
+    drop(writer);
+    let response = child.wait_with_output().unwrap();
+    assert!(response.status.success());
+    let data = String::from_utf8(response.stdout).unwrap();
+    let replies = data
+        .lines()
+        .map(|s| serde_json::from_str::<Value>(s).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(replies.len(), 7);
+    assert_eq!(replies[1]["result"]["tools"].as_array().unwrap().len(), 3);
+    assert!(
+        replies[2]["result"]["structuredContent"]["declarations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["id"] == "Pixels")
+    );
+    assert_eq!(replies[3]["result"]["structuredContent"]["result"], "3");
+    assert_eq!(replies[4]["result"]["isError"], true);
+    assert_eq!(replies[5]["result"]["isError"], true);
+    assert_eq!(replies[6]["result"]["structuredContent"]["assertions"], 7);
+}
+
+#[test]
+fn debugger_exposes_frames_conditions_and_return_values() {
+    use trame::language::{
+        Program,
+        debug::{Debugger, hotspots},
+    };
+    let p = Program::parse(include_str!("../examples/budget.trame")).unwrap();
+    let mut d = Debugger::new(&p, "frame", &["10".into(), "9".into()]).unwrap();
+    d.command(&json!({"op":"break","name":"remaining"}))
+        .unwrap();
+    let state = d.command(&json!({"op":"continue"})).unwrap();
+    assert_eq!(state["reason"], "breakpoint");
+    assert_eq!(state["frames"][0]["locals"][1]["value"], "9");
+    assert_eq!(state["frames"][1]["name"], "frame");
+    assert_eq!(d.command(&json!({"op":"step"})).unwrap()["result"], "1");
+    assert_eq!(
+        d.command(&json!({"op":"step"})).unwrap()["reason"],
+        "finished"
+    );
+    d.command(&json!({"op":"restart"})).unwrap();
+    d.command(&json!({"op":"clear","name":"remaining"}))
+        .unwrap();
+    assert_eq!(d.command(&json!({"op":"next"})).unwrap()["result"], "1");
+    let timed = hotspots(&p, "frame", &["1".into(), "2".into()], 11).unwrap();
+    assert_eq!(timed["result"], "none");
+    assert_eq!(timed["functions"].as_array().unwrap().len(), 2);
+}
