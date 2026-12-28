@@ -1,6 +1,7 @@
-# Le langage Trame 0.2
+# Le langage Trame 1.0
 
-Le compilateur traduit des contrats en Rust autonome. Chaque déclaration tient
+Le compilateur traduit des contrats en Rust ou en fonctions natives
+pures via LLVM. Chaque déclaration tient
 sur une ligne. Le caractère `#` ouvre un commentaire. Les références ne peuvent
 viser que des déclarations antérieures. Le compilateur refuse les références
 inconnues, les noms en double et les expressions qu'il ne peut pas justifier.
@@ -71,9 +72,12 @@ qui dépend de corrélations entre paramètres peut être refusée.
 Une clause `requires param >= n` ou `requires param <= n` restreint le
 domaine avant la preuve. À l’exécution, une précondition non respectée
 renvoie `none`. Une clause `ensures result >= n` ou `ensures result <= n`
-doit être démontrée pour toutes les sorties présentes. Chaque clause
-peut apparaître une fois, dans cet ordre. Une fonction qui peut échouer
-renvoie `Option<T>` en Rust. Cette propriété est transmise aux appels.
+doit être démontrée pour toutes les sorties présentes. Plusieurs clauses
+peuvent se suivre. Placer toutes les préconditions avant les postconditions.
+On peut aussi comparer deux paramètres de même type nominal ou borner le
+résultat par un paramètre. Voir les [preuves de relations](guide.md#06-prouver-des-relations-entre-arguments).
+Une fonction qui peut échouer renvoie `Option<T>` en Rust. Cette propriété
+est transmise aux appels.
 
 `-> _` infère le type de la valeur renvoyée, de la fonction appelée ou
 de l’opérande gauche. Une lecture d’environnement directe exige un type
@@ -96,8 +100,8 @@ $t replay "$f" .trame/cas-v1.json
 
 Les déclarations `accept` et `reject` sont vérifiées dès la compilation.
 `case` vérifie les types des entrées et de la valeur attendue. La
-comparaison effective du résultat a lieu dans `verify`, `mutate` et les
-tests Rust générés. Les zéros signés restent distingués pour les résultats
+comparaison effective du résultat a lieu dès la compilation, lors des
+vérifications et dans les tests Rust générés. Les zéros signés restent distingués pour les résultats
 de fonction. `verify` explore les bornes, leurs voisins représentables,
 les valeurs non finies et les préconditions. Il fait varier un paramètre à
 la fois et compte les deux issues des prédicats effectivement évalués,

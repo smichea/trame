@@ -127,12 +127,13 @@ echo '[[12,4],[12,3]]' | target/release/trame batch examples/geometry.trame reta
 Le backend Vulkan via wgpu exécute le même [WGSL](https://www.w3.org/TR/WGSL/)
 que `emit`. Le tampon d’entrée est un tableau de paires `vec2<f32>` au
 groupe 0, liaison 0. Les résultats occupent la liaison 1. L’hôte doit
-valider les domaines. Le mode GPU est explicite et ne participe jamais
-au choix automatique CPU. Il refuse les débordements, les valeurs
-sous-normales, les conversions en zéro d’entrées non nulles et les sorties
-hors contrat. Chaque ligne est comparée à sa référence originale en
+valider les domaines. Le [guide](guide.md) détaille les politiques
+adaptatives qui intègrent le GPU. Le mode historique `auto` se limite au CPU.
+
+La voie GPU refuse les débordements, les valeurs sous-normales, les
+conversions en zéro d’entrées non nulles et les sorties hors contrat. Chaque ligne est comparée à sa référence originale en
 `f64`. Le seuil relatif est de huit fois `f32::EPSILON`, avec égalité
 numérique exigée si la référence vaut zéro. Une soustraction avec forte
-annulation peut ainsi échouer. Le temps GPU couvre l’envoi, l’exécution
+annulation peut ainsi échouer. En mode `gpu`, le temps rapporté couvre l’envoi, l’exécution
 et la relecture. Il exclut la préparation du pipeline et la comparaison.
 Le type d’adaptateur est indiqué pour distinguer un GPU du rendu logiciel.

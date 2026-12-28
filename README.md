@@ -1,19 +1,21 @@
 # Trame
 
-Trame 0.2 associe un compilateur de fonctions numériques à un outil de
+Trame 1.0 associe un compilateur de fonctions numériques à un outil de
 non-régression pour les projets Rust. On peut exécuter un contrat sans
 compilateur Rust installé sur la machine cible, générer un module Rust,
 suivre une modification dans un graphe et vérifier le choix des tests
 par comparaison avec une suite complète.
 
-## Premier projet en deux minutes
+## Premier projet
 
 Sous Linux, avec Rust stable et Cargo, depuis la racine du dépôt.
 
 ```sh
 cargo build --locked --release
 t=target/release/trame
+$t doctor
 $t init .trame-demo
+$t validate .trame-demo
 f=.trame-demo/main.trame
 $t run "$f" retained 12 4
 $t run "$f" guarded 12 0
@@ -34,18 +36,49 @@ On peut aussi lancer directement `$t verify examples/geometry.trame`.
 
 | Besoin | Point de départ |
 | --- | --- |
+| Installer Trame et configurer un projet | [Guide de la version 1.0](docs/guide.md) |
+| Déboguer, profiler et interroger le serveur MCP | [Éditeur et outils IA](docs/guide.md#08-éditeur-débogueur-profilage-et-ia) |
 | Décrire une unité, un intervalle, une précondition ou un effet | [Langage et exemples](docs/langage.md) |
 | Développer en continu, configurer un éditeur ou interroger le graphe | [Environnement](docs/environnement.md) |
 | Comparer les tests proposés à tous les tests unitaires actifs | [Sélection vérifiée](#sélection-vérifiée) |
 | Choisir une variante CPU, générer LLVM ou tester le GPU | [Calcul numérique](docs/environnement.md#calcul-numérique) |
-| Examiner les huit axes, les mesures et les limites | [Validation](docs/validation.md) |
+| Reproduire les campagnes de validation | [Mesures 1.0](docs/validation-1.0.md) et [référence 0.2](docs/validation.md) |
+
+## Développer et livrer un programme
+
+Avec Clang et les bibliothèques de liaison de l’hôte, les commandes
+suivantes vérifient les trois modules d’exemple puis construisent une
+application native. Pour la liaison statique, ajouter l’option
+`--static` à la commande `native`.
+
+```sh
+t=target/release/trame
+$t validate examples --native
+mkdir -p .trame
+$t native examples/budget.trame frame .trame/frame
+.trame/frame 12000 4300
+.trame/frame 100 101
+$t edit examples/budget.trame
+```
+
+Le premier budget laisse 7 700 triangles. Le deuxième dépasse le plafond,
+le programme renvoie `none`. Dans Neovim, lancer
+`:TrameDebug frame 12000 4300` puis F11 pour entrer dans le calcul.
+Le [guide](docs/guide.md) décrit le service de tests Rust, la compilation
+incrémentale, les variantes CPU et GPU, le débogueur et les outils MCP.
 
 ## Intégration Rust avec Osage
 
 Le pilote nécessite une copie d’[Osage](https://github.com/smichea/osage)
 qui contient `crates/osage-geometry/view.trame` et le Rust généré associé.
-Les autres exemples de ce dépôt sont autonomes.
+Ce paquet local peut manquer dans une copie publique d’Osage.
+Les exemples Trame sont autonomes. Pour essayer la sélection sur
+la seule bibliothèque audio, utiliser la commande suivante.
 
+```sh
+cargo build --locked --release
+python3 scripts/validate.py ../osage --package osage-sound-analysis --samples 5
+```
 
 Avec les dépendances dans le cache Cargo, lancer depuis ce dossier sous Linux.
 
@@ -65,6 +98,7 @@ les mutations uniquement à une copie temporaire.
 
 ```sh
 python3 scripts/check_osage.py ../osage --out .trame/complete --samples 9
+python3 scripts/validate.py ../osage --trame target/debug/trame --samples 5
 ```
 
 Le pilote vérifie le Rust généré, compare la sélection en direct et celle
@@ -72,6 +106,11 @@ du graphe sauvegardé, mesure la couverture, lance les tests du cœur,
 injecte trois erreurs et chronomètre la recompilation et les tests après
 des changements équivalents. Le seuil de régression de la médiane se règle
 avec `--max-regression`, en pourcentage de la première mesure du dossier.
+
+Le second pilote demande aussi le paquet `osage-sound-analysis`.
+Il mesure des exécutions répétées puis trois éditions équivalentes par
+stratégie, compilation comprise. Les deux pilotes travaillent sur des
+copies pour les modifications fautives.
 
 ## Les trois composantes
 
@@ -167,7 +206,6 @@ des paquets consommateurs sont hors du champ de `qualify`. Garder
 `cargo test --workspace` en CI. Sur une suite courte, le coût d’analyse
 peut dépasser le gain sur les tests.
 
-
 ## Surveiller les performances
 
 Dans le dossier Osage, avec le dépôt Trame voisin déjà compilé.
@@ -205,6 +243,7 @@ cargo clippy --frozen --all-targets --all-features -- -D warnings
 cargo test --frozen -- --include-ignored --test-threads=1
 ```
 
-La dernière commande inclut les tests qui requièrent Clang et les outils LLVM compatibles avec Rust. Les commandes de test,
+La dernière commande inclut les tests qui requièrent Clang et les
+outils LLVM compatibles avec Rust. Les commandes de test,
 de couverture et de mesure exécutent du code local. Utiliser uniquement des
 projets et des programmes de confiance. Voir [le bilan du pilote](docs/osage.md).

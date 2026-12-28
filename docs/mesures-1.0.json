@@ -1,0 +1,605 @@
+{
+  "version": "1.0.0",
+  "code": "940683e82484b5b4b7ce3393345d3005ae6a6efc",
+  "platform": {
+    "os": "Linux x86_64",
+    "cpu": "Intel Core i5-1335U",
+    "rustc": "1.99.0",
+    "clang": "23.1.3",
+    "nvim": "0.12.6",
+    "shared": true
+  },
+  "selection": [
+    {
+      "package": "osage-geometry",
+      "first": {
+        "ok": true,
+        "selected_run": 2,
+        "total": 13,
+        "reference_run": 13,
+        "fallback": null,
+        "wall_ns": 8383631890,
+        "failures": 0,
+        "missed": 0,
+        "unstable": 0
+      },
+      "fault": {
+        "ok": false,
+        "selected_run": 2,
+        "total": 13,
+        "reference_run": 13,
+        "fallback": null,
+        "wall_ns": 2524879183,
+        "failures": 2,
+        "missed": 0,
+        "unstable": 0
+      },
+      "samples_ns": {
+        "quick": [
+          16827614,
+          9043551,
+          6467875,
+          4312638,
+          6236943
+        ],
+        "full": [
+          32490276,
+          13629059,
+          9600065,
+          9377093,
+          9575765
+        ],
+        "cargo": [
+          96184384,
+          97746346,
+          100769939,
+          60010050,
+          68602767
+        ],
+        "edit_quick": [
+          2037449868,
+          2840698952,
+          4478933550
+        ],
+        "edit_cargo": [
+          2202114325,
+          2927867151,
+          2474535354
+        ]
+      },
+      "median_ms": {
+        "quick": 6.467875,
+        "full": 9.600065,
+        "cargo": 96.184384,
+        "edit_quick": 2840.698952,
+        "edit_cargo": 2474.535354
+      }
+    },
+    {
+      "package": "osage-sound-analysis",
+      "first": {
+        "ok": true,
+        "selected_run": 1,
+        "total": 76,
+        "reference_run": 76,
+        "fallback": null,
+        "wall_ns": 47752742853,
+        "failures": 0,
+        "missed": 0,
+        "unstable": 0
+      },
+      "fault": {
+        "ok": false,
+        "selected_run": 1,
+        "total": 76,
+        "reference_run": 76,
+        "fallback": null,
+        "wall_ns": 76860747244,
+        "failures": 1,
+        "missed": 0,
+        "unstable": 0
+      },
+      "samples_ns": {
+        "quick": [
+          7621952,
+          37581397,
+          14551923,
+          26782694,
+          9204163
+        ],
+        "full": [
+          12828321288,
+          14789677618,
+          19588096336,
+          29270105442,
+          15942306107
+        ],
+        "cargo": [
+          10484281163,
+          18520291886,
+          26317247728,
+          10707212530,
+          20716209056
+        ],
+        "edit_quick": [
+          31900356502,
+          28690671055,
+          19431795417
+        ],
+        "edit_cargo": [
+          43659774389,
+          40766718053,
+          46702458527
+        ]
+      },
+      "median_ms": {
+        "quick": 14.551923,
+        "full": 15942.306107,
+        "cargo": 18520.291886,
+        "edit_quick": 28690.671055,
+        "edit_cargo": 43659.774389
+      }
+    }
+  ],
+  "index": {
+    "osage-render": {
+      "symbols": 401,
+      "files": 137
+    },
+    "osage-procedural": {
+      "symbols": 98,
+      "files": 69
+    }
+  },
+  "audit": {
+    "package": "osage-geometry",
+    "tests": 13,
+    "possible": 44,
+    "observed": 42,
+    "mutation_sites": 10,
+    "mutations": [
+      {
+        "file": "src/detail.rs",
+        "line": 47,
+        "from": ">=",
+        "to": ">",
+        "state": "killed",
+        "failures": 1
+      },
+      {
+        "file": "src/detail.rs",
+        "line": 165,
+        "from": ">",
+        "to": ">=",
+        "state": "killed",
+        "failures": 2
+      },
+      {
+        "file": "src/detail.rs",
+        "line": 169,
+        "from": ">",
+        "to": ">=",
+        "state": "killed",
+        "failures": 5
+      },
+      {
+        "file": "src/detail.rs",
+        "line": 188,
+        "from": ">",
+        "to": ">=",
+        "state": "killed",
+        "failures": 1
+      },
+      {
+        "file": "src/detail.rs",
+        "line": 203,
+        "from": "==",
+        "to": "!=",
+        "state": "killed",
+        "failures": 6
+      },
+      {
+        "file": "src/indexed.rs",
+        "line": 140,
+        "from": "!=",
+        "to": "==",
+        "state": "killed",
+        "failures": 2
+      },
+      {
+        "file": "src/indexed.rs",
+        "line": 167,
+        "from": ">=",
+        "to": ">",
+        "state": "survived",
+        "failures": 0
+      },
+      {
+        "file": "src/indexed.rs",
+        "line": 173,
+        "from": "!=",
+        "to": "==",
+        "state": "killed",
+        "failures": 3
+      },
+      {
+        "file": "src/indexed.rs",
+        "line": 183,
+        "from": "<",
+        "to": "<=",
+        "state": "survived",
+        "failures": 0
+      },
+      {
+        "file": "src/indexed.rs",
+        "line": 189,
+        "from": "!=",
+        "to": "==",
+        "state": "killed",
+        "failures": 3
+      }
+    ],
+    "unobserved": [
+      {
+        "file": "src/indexed.rs",
+        "line": 167,
+        "kind": "operand",
+        "outcome": "true"
+      },
+      {
+        "file": "src/indexed.rs",
+        "line": 173,
+        "kind": "operand",
+        "outcome": "true"
+      }
+    ]
+  },
+  "compilation": {
+    "cold_process": {
+      "median_ms": 5.140632,
+      "p95_ms": 14.669257,
+      "samples_ns": [
+        4971273,
+        5008369,
+        4528049,
+        5122208,
+        5105400,
+        4994044,
+        6035219,
+        5941180,
+        6441822,
+        7349442,
+        6758178,
+        6636216,
+        4815879,
+        4848946,
+        4952184,
+        8392161,
+        4741660,
+        4827767,
+        4903454,
+        5140632,
+        4984624,
+        4882634,
+        14669257,
+        4941947,
+        6200039,
+        5357762,
+        5188788,
+        6627529,
+        10001424,
+        7289094,
+        43121635
+      ]
+    },
+    "warm_process": {
+      "median_ms": 4.9562,
+      "p95_ms": 7.388583,
+      "samples_ns": [
+        4528674,
+        4503003,
+        6190549,
+        5588962,
+        5494480,
+        6255917,
+        4873317,
+        5139443,
+        5605996,
+        7346502,
+        7106597,
+        4528996,
+        4626598,
+        4416889,
+        4412130,
+        5053668,
+        4619361,
+        4603313,
+        4667143,
+        4528482,
+        4398438,
+        4956200,
+        6630668,
+        7388583,
+        4805831,
+        5332529,
+        4659988,
+        4540232,
+        6084473,
+        14075530,
+        6752395
+      ]
+    },
+    "resident_edit": {
+      "median_ms": 0.172326,
+      "p95_ms": 0.278474,
+      "samples_ns": [
+        278474,
+        222756,
+        223794,
+        187232,
+        187385,
+        181584,
+        185371,
+        183769,
+        169458,
+        194513,
+        171124,
+        191149,
+        179542,
+        166797,
+        158656,
+        172326,
+        223968,
+        167636,
+        156621,
+        167716,
+        188804,
+        179020,
+        158751,
+        166827,
+        156260,
+        473534,
+        160847,
+        155036,
+        152287,
+        166254,
+        148258
+      ],
+      "reused": 14,
+      "checked": [
+        "retained_threshold"
+      ]
+    },
+    "resident_1000": {
+      "median_ms": 3.223579,
+      "p95_ms": 3.439997,
+      "samples_ns": [
+        3344482,
+        3445491,
+        3439997,
+        3326261,
+        3299651,
+        3341365,
+        3309779,
+        3239562,
+        3310201,
+        3173282,
+        3184036,
+        3232193,
+        3238020,
+        3211417,
+        3248190,
+        3222526,
+        3240335,
+        3168223,
+        3117624,
+        3161556,
+        3223579,
+        3142732,
+        3181908,
+        3162343,
+        3201310,
+        3256941,
+        3266791,
+        3189280,
+        2974795,
+        3217289,
+        3186822
+      ],
+      "reused": 1000,
+      "checked": [
+        "pick_500"
+      ]
+    }
+  },
+  "native_build": {
+    "cold": {
+      "compiled": [
+        "remaining",
+        "frame"
+      ],
+      "entry": "frame",
+      "launcher_compiled": true,
+      "linked": true,
+      "reused": [],
+      "static": true,
+      "result": 7700
+    },
+    "warm": {
+      "compiled": [],
+      "entry": "frame",
+      "launcher_compiled": false,
+      "linked": false,
+      "reused": [
+        "remaining",
+        "frame"
+      ],
+      "static": true,
+      "result": 7700
+    },
+    "edit": {
+      "compiled": [
+        "remaining"
+      ],
+      "entry": "frame",
+      "launcher_compiled": false,
+      "linked": true,
+      "reused": [
+        "frame"
+      ],
+      "static": true,
+      "result": 12000
+    }
+  },
+  "examples": {
+    "modules": [
+      {
+        "assertions": 3,
+        "digest": "1ed1fbb87ea2bb7309c7d42d238e817387948e9d86284f86225ed9dfc459b41f",
+        "native_comparisons": 41,
+        "observations": 53,
+        "replayed": null,
+        "rust_checked": false,
+        "skipped_env": [],
+        "source": "budget.trame"
+      },
+      {
+        "assertions": 7,
+        "digest": "a16156c673e9ae6fc9adb76f0313b5a12161357af7ca026f1734f36a1a472665",
+        "native_comparisons": 32,
+        "observations": 68,
+        "replayed": null,
+        "rust_checked": false,
+        "skipped_env": [
+          "from_env",
+          "target"
+        ],
+        "source": "geometry.trame"
+      },
+      {
+        "assertions": 4,
+        "digest": "44187f0914ab976a37f21c7fc1c5669124c5d3baf2182b589df1cd39f22df141",
+        "native_comparisons": 11,
+        "observations": 33,
+        "replayed": null,
+        "rust_checked": false,
+        "skipped_env": [
+          "read_pixels",
+          "target"
+        ],
+        "source": "settings.trame"
+      }
+    ],
+    "ok": true,
+    "schema": 1
+  },
+  "osage": {
+    "modules": [
+      {
+        "assertions": 11,
+        "digest": "790f7cfffe4d608d91b209dfe900073e1975aa16386dd40d5edf3d447cc7b668",
+        "native_comparisons": 11,
+        "observations": 43,
+        "replayed": null,
+        "rust_checked": true,
+        "skipped_env": [],
+        "source": "view.trame"
+      }
+    ],
+    "ok": true,
+    "schema": 1
+  },
+  "gpu_dev": {
+    "adaptive": {
+      "bit_exact": true,
+      "cache_hit": false,
+      "calibration": {
+        "best": "avx",
+        "device": null,
+        "excluded": {
+          "gpu": "GPU differs from f64 reference"
+        },
+        "samples_ns": {
+          "avx": [
+            198543403,
+            461838547,
+            202100013,
+            130455112,
+            54911677
+          ],
+          "parallel": [
+            87206036,
+            325952291,
+            143903493,
+            599130482,
+            274440296
+          ],
+          "scalar": [
+            315172650,
+            313479804,
+            253601072,
+            312277433,
+            50431563
+          ]
+        }
+      },
+      "mode": "avx",
+      "policy": "adaptive",
+      "precision": "f64",
+      "rows": 262147
+    },
+    "adaptive-f32": {
+      "bit_exact": true,
+      "cache_hit": false,
+      "calibration": {
+        "best": "scalar",
+        "device": "Intel(R) Iris(R) Xe Graphics (RPL-U)",
+        "excluded": {},
+        "samples_ns": {
+          "avx": [
+            1290512062,
+            245471427,
+            643540469,
+            106819272,
+            95692460
+          ],
+          "gpu": [
+            2717869608,
+            765827228,
+            672641575,
+            728337975,
+            2506896507
+          ],
+          "parallel": [
+            456387124,
+            126786297,
+            329887481,
+            262261572,
+            132075889
+          ],
+          "scalar": [
+            158456872,
+            100439981,
+            251198712,
+            240863889,
+            145374302
+          ]
+        }
+      },
+      "mode": "scalar",
+      "policy": "adaptive-f32",
+      "precision": "f64",
+      "rows": 262147
+    },
+    "gpu": {
+      "bit_exact": false,
+      "device": "Intel(R) Iris(R) Xe Graphics (RPL-U)",
+      "kind": "IntegratedGpu",
+      "max_relative_error": 2.0278560936908223e-07,
+      "mode": "gpu",
+      "precision": "f32",
+      "rows": 262147,
+      "transfer_dispatch_readback_ns": 114418050
+    }
+  }
+}
