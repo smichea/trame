@@ -101,11 +101,120 @@ pub struct Function {
     pub result: String,
     pub env: bool,
     pub fallible: bool,
-    pub requires: Option<Bound>,
-    pub ensures: Option<Bound>,
+    pub requires: Vec<Bound>,
+    /// Each pair (a,b) means input a <= input b.
+    pub orders: Vec<(usize, usize)>,
+    pub ensures: Vec<Bound>,
+    /// (i,true) means result >= input i, (i,false) means result <= input i.
+    pub relative: Vec<(usize, bool)>,
     pub op: Op,
 }
 impl Function {
+    pub fn accepts_args(&self, args: &[f64]) -> bool {
+        args.len() == self.params.len()
+            && self.requires.iter().all(|b| b.holds(args[b.index]))
+            && self.orders.iter().all(|&(a, b)| args[a] <= args[b])
+    }
+    pub fn post(&self, args: &[f64], result: f64) -> bool {
+        args.len() == self.params.len()
+            && self.ensures.iter().all(|b| b.holds(result))
+            && self.relative.iter().all(|&(i, lower)| {
+                if lower {
+                    result >= args[i]
+                } else {
+                    result <= args[i]
+                }
+            })
+    }
+    fn ordered(&self, a: usize, b: usize) -> bool {
+        let mut reached = BTreeSet::from([a]);
+        loop {
+            if reached.contains(&b) {
+                return true;
+            }
+            let n = reached.len();
+            for &(x, y) in &self.orders {
+                if reached.contains(&x) {
+                    reached.insert(y);
+                }
+            }
+            if reached.len() == n {
+                return false;
+            }
+        }
+    }
+    fn narrow(&self, types: &mut [Domain]) -> Result<()> {
+        for b in &self.requires {
+            b.narrow(&mut types[b.index])?;
+        }
+        // Propagate lower bounds forward and upper bounds backward.
+        for _ in 0..types.len() {
+            let mut changed = false;
+            for &(a, b) in &self.orders {
+                ensure!(types[a].min <= types[b].upper(), "unsatisfiable order");
+                if types[a].min > types[b].min {
+                    types[b].min = types[a].min;
+                    changed = true;
+                }
+                if types[a].upper() > types[b].upper() {
+                    types[a].max = Some(types[b].upper());
+                    types[a].finite = true;
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        Ok(())
+    }
+    fn proves_relative(&self, types: &[Domain], lo: f64, hi: f64, i: usize, lower: bool) -> bool {
+        if (lower && lo >= types[i].upper()) || (!lower && hi <= types[i].min) {
+            return true;
+        }
+        match &self.op {
+            Op::Arg(j) => {
+                if lower {
+                    self.ordered(i, *j)
+                } else {
+                    self.ordered(*j, i)
+                }
+            }
+            Op::Binary {
+                left,
+                operator,
+                right,
+            } => {
+                let d = &types[*right];
+                let monotone = match operator {
+                    Operator::Add => lower,
+                    Operator::Sub => !lower,
+                    Operator::Mul => {
+                        if lower {
+                            d.min >= 1.
+                        } else {
+                            d.upper() <= 1.
+                        }
+                    }
+                    Operator::Div => {
+                        if lower {
+                            d.upper() <= 1.
+                        } else {
+                            d.min >= 1.
+                        }
+                    }
+                };
+                monotone
+                    && if lower {
+                        self.ordered(i, *left)
+                    } else {
+                        self.ordered(*left, i)
+                    }
+            }
+            _ => false,
+        }
+    }
+
     pub fn index(&self, name: &str) -> Result<usize> {
         self.params
             .iter()
@@ -144,6 +253,8 @@ impl Item {
                 f.fallible,
                 &f.requires,
                 &f.ensures,
+                &f.orders,
+                &f.relative,
             ))?,
             _ => serde_json::to_vec(self)?,
         })
@@ -212,7 +323,9 @@ impl Program {
 }
 
 pub fn compile(source: &str) -> Result<String> {
-    Ok(Program::parse(source)?.rust())
+    let p = Program::parse(source)?;
+    p.check_cases()?;
+    Ok(p.rust())
 }
 
 fn number(text: &str) -> Result<f64> {

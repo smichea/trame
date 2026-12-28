@@ -106,7 +106,7 @@ pub fn run(
     ensure!(values.len() == input.len(), "incomplete GPU readback");
     let mut max_error = 0_f64;
     let mut exact = true;
-    let post = &module.function(name)?.ensures;
+    let function = module.function(name)?;
     for (i, (&value, [a, b])) in values.iter().zip(input).enumerate() {
         let cpu = kernel.operator.apply(*a, *b);
         let got = f64::from(value);
@@ -120,11 +120,7 @@ pub fn run(
             value.is_finite()
                 && !value.is_subnormal()
                 && kernel.output.accepts(got)
-                && post.as_ref().is_none_or(|b| if b.lower {
-                    got >= b.value
-                } else {
-                    got <= b.value
-                })
+                && function.post(&[*a, *b], got)
                 && (cpu != 0. || got == 0.)
                 && error <= 8. * f64::from(f32::EPSILON),
             "row {i}: GPU {got} differs from f64 {cpu}"

@@ -209,6 +209,7 @@ pub fn build(path: &Path) -> Result<Value> {
     let source = fs::read_to_string(&path)?;
     let old = cached(&file).unwrap_or_default();
     let (module, stats) = Program::update(&source, &old)?;
+    module.check_cases()?;
     let rust = module.rust();
     let output = dir.join("module.rs");
     let changed = fs::read(&output).ok().as_deref() != Some(rust.as_bytes());

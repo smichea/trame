@@ -68,27 +68,56 @@ fn arguments(module: &Program, f: &Function) -> Result<Vec<Vec<f64>>> {
     for (i, (_, ty)) in f.params.iter().enumerate() {
         let d = module.domain(ty)?;
         let mut values = probes(d);
-        if let Some(b) = &f.requires
-            && b.index == i
-        {
+        for b in f.requires.iter().filter(|b| b.index == i) {
             values.extend([b.value.next_down(), b.value, b.value.next_up()]);
         }
         for v in values.into_iter().filter(|v| d.accepts(*v)) {
             let mut row = base.clone();
-            row[i] = v;
-            if let Some(b) = &f.requires
-                && b.index != i
-                && b.lower
-            {
-                row[b.index] = row[b.index].max(b.value);
+            for b in &f.requires {
+                if b.lower {
+                    row[b.index] = row[b.index].max(b.value);
+                }
             }
-            rows.push(row);
+            row[i] = v;
+            rows.push(row.clone());
+            for &(a, b) in &f.orders {
+                if i == a || i == b {
+                    let mut equal = row.clone();
+                    equal[a] = v;
+                    equal[b] = v;
+                    rows.push(equal);
+                }
+            }
         }
     }
     Ok(rows)
 }
 
 impl Program {
+    pub fn check_cases(&self) -> Result<()> {
+        for name in &self.order {
+            let node = &self.nodes[name];
+            if let Item::Case {
+                callee,
+                args,
+                expected,
+            } = &node.item
+            {
+                let got = self.run(callee, args, false)?;
+                let expected = if expected == "none" {
+                    expected.clone()
+                } else {
+                    value_text(Some(number(expected)?))
+                };
+                ensure!(
+                    got == expected,
+                    "line {}: {callee}({args:?}) expected {expected}, got {got}",
+                    node.line
+                );
+            }
+        }
+        Ok(())
+    }
     pub fn replay(&self, snapshot: &Replay) -> Result<usize> {
         ensure!(
             snapshot.version == 1 && !snapshot.observations.is_empty(),
@@ -205,8 +234,20 @@ impl Program {
                 Item::Function(f) if f.env => skipped.push(name),
                 Item::Function(f) => {
                     for args in arguments(self, f)? {
-                        if let Some(b) = &f.requires {
-                            observed(format!("{name}.requires"), b.holds(args[b.index]));
+                        let mut pass = true;
+                        for (i, b) in f.requires.iter().enumerate() {
+                            if !pass {
+                                break;
+                            }
+                            pass = b.holds(args[b.index]);
+                            observed(format!("{name}.requires.{i}"), pass);
+                        }
+                        for (i, &(a, b)) in f.orders.iter().enumerate() {
+                            if !pass {
+                                break;
+                            }
+                            pass = args[a] <= args[b];
+                            observed(format!("{name}.order.{i}"), pass);
                         }
                         let result = self.evaluate(name, &args, false, None)?;
                         rows.push(Observation::Call {

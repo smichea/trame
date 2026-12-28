@@ -41,10 +41,10 @@ impl Program {
             for ((n, ty), v) in f.params.iter().zip(&args) {
                 ensure!(self.domain(ty)?.accepts(*v), "{n}={v} is outside {ty}");
             }
-            if f.requires.as_ref().is_some_and(|b| !b.holds(args[b.index])) {
+            if !f.accepts_args(&args) {
                 return Ok(None);
             }
-            stack.push((current, f));
+            stack.push((current, f, args.clone()));
             match &f.op {
                 Op::Arg(i) => break args[*i],
                 Op::Binary {
@@ -82,10 +82,9 @@ impl Program {
                 }
             }
         };
-        for (n, f) in stack {
+        for (n, f, params) in stack {
             ensure!(
-                self.domain(&f.result)?.accepts(result)
-                    && f.ensures.as_ref().is_none_or(|b| b.holds(result)),
+                self.domain(&f.result)?.accepts(result) && f.post(&params, result),
                 "postcondition failed for {n} on {inputs:?}"
             );
         }

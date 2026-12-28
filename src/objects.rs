@@ -74,6 +74,7 @@ pub(crate) fn materialize(
 }
 
 pub fn build(program: &Program, entry: Option<&str>) -> Result<Objects> {
+    program.check_cases()?;
     let target = compiler()?;
     let dir = language::cache_root()?.join("objects");
     let mut objects = Objects {

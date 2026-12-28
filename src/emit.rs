@@ -50,18 +50,21 @@ fn lower(program: &Program, only: Option<&str>) -> Result<String> {
         let mut guards = vec![];
         for (i, (_, ty)) in f.params.iter().enumerate() {
             let d = program.domain(ty)?;
-            guards.push((i, "oge", d.min));
+            guards.push((i, "oge", bits(d.min)));
             if d.finite {
-                guards.push((i, "ole", d.max.unwrap_or(f64::MAX)));
+                guards.push((i, "ole", bits(d.max.unwrap_or(f64::MAX))));
             }
         }
-        if let Some(b) = &f.requires {
-            guards.push((b.index, if b.lower { "oge" } else { "ole" }, b.value));
+        for b in &f.requires {
+            guards.push((b.index, if b.lower { "oge" } else { "ole" }, bits(b.value)));
+        }
+        for &(a, b) in &f.orders {
+            guards.push((a, "ole", format!("%x{b}")));
         }
         if !guards.is_empty() {
             let mut ok = "true".to_owned();
             for (j, (i, cmp, v)) in guards.iter().enumerate() {
-                writeln!(out, "  %cond{j} = fcmp {cmp} double %x{i}, {}", bits(*v))?;
+                writeln!(out, "  %cond{j} = fcmp {cmp} double %x{i}, {v}")?;
                 writeln!(out, "  %ok{j} = and i1 {ok}, %cond{j}")?;
                 ok = format!("%ok{j}");
             }

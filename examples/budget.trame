@@ -1,0 +1,7 @@
+# A request is only accepted when the remaining capacity is non-negative.
+type Budget = finite(0, 1000000) unit triangle
+fn remaining(limit: Budget, spent: Budget) -> Budget requires spent <= limit ensures result <= limit ensures result >= 0 = limit - spent
+fn frame(limit: Budget, spent: Budget) -> _ = remaining(limit, spent)
+case frame(12000, 4300) = 7700
+case frame(100, 100) = 0
+case frame(100, 101) = none

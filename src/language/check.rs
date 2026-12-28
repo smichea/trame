@@ -241,25 +241,37 @@ impl {name} {{
             result: declared.to_string(),
             env: false,
             fallible: false,
-            requires: None,
-            ensures: None,
+            requires: vec![],
+            orders: vec![],
+            ensures: vec![],
+            relative: vec![],
             op: Op::Arg(0),
         };
-        let tail = if let ["requires", param, cmp, raw, tail @ ..] = tail {
+        let mut tail = tail;
+        while let ["requires", param, cmp, raw, rest @ ..] = tail {
             let i = f.index(param)?;
-            let bound = parse_bound(i, cmp, raw)?;
-            bound.narrow(&mut types[i])?;
-            f.requires = Some(bound);
-            tail
-        } else {
-            tail
-        };
-        let tail = if let ["ensures", "result", cmp, raw, tail @ ..] = tail {
-            f.ensures = Some(parse_bound(0, cmp, raw)?);
-            tail
-        } else {
-            tail
-        };
+            ensure!(matches!(*cmp, ">=" | "<="), "expected >= or <=");
+            if let Ok(j) = f.index(raw) {
+                ensure!(
+                    f.params[i].1 == f.params[j].1,
+                    "incompatible comparison types"
+                );
+                f.orders.push(if *cmp == "<=" { (i, j) } else { (j, i) });
+            } else {
+                f.requires.push(parse_bound(i, cmp, raw)?);
+            }
+            tail = rest;
+        }
+        f.narrow(&mut types)?;
+        while let ["ensures", "result", cmp, raw, rest @ ..] = tail {
+            ensure!(matches!(*cmp, ">=" | "<="), "expected >= or <=");
+            if let Ok(j) = f.index(raw) {
+                f.relative.push((j, *cmp == ">="));
+            } else {
+                f.ensures.push(parse_bound(0, cmp, raw)?);
+            }
+            tail = rest;
+        }
         let ["=", expr @ ..] = tail else {
             bail!("expected = expression")
         };
@@ -305,6 +317,10 @@ impl {name} {{
                 );
                 let (lo, hi) = match operator {
                     Operator::Add => (x.min + y.min, x.upper() + y.upper()),
+                    Operator::Sub if left == right => (0., 0.),
+                    Operator::Sub if f.ordered(right, left) => {
+                        ((x.min - y.upper()).max(0.), x.upper() - y.min)
+                    }
                     Operator::Sub => (x.min - y.upper(), x.upper() - y.min),
                     Operator::Mul => (x.min * y.min, x.upper() * y.upper()),
                     Operator::Div => {
@@ -355,7 +371,7 @@ impl {name} {{
                     args.push(i);
                 }
                 let mut d = self.domain(&callee_fn.result)?.clone();
-                if let Some(post) = &callee_fn.ensures {
+                for post in &callee_fn.ensures {
                     post.narrow(&mut d)?;
                 }
                 f.env = callee_fn.env;
@@ -409,15 +425,23 @@ impl {name} {{
                 "remove unused ! env"
             }
         );
-        if let Some(post) = &f.ensures {
+        for post in &f.ensures {
             ensure!(
                 post.holds(lo) && post.holds(hi),
                 "cannot prove postcondition on [{lo}, {hi}]"
             );
         }
-        f.fallible = optional || f.requires.is_some();
+        for &(i, lower) in &f.relative {
+            ensure!(f.result == f.params[i].1, "incompatible result comparison");
+            ensure!(
+                f.proves_relative(&types, lo, hi, i, lower),
+                "cannot prove postcondition relative to {}",
+                f.params[i].0
+            );
+        }
+        f.fallible = optional || !f.requires.is_empty() || !f.orders.is_empty();
         let mut code = String::new();
-        if let Some(b) = &f.requires {
+        for b in &f.requires {
             let param = &f.params[b.index].0;
             let fail = if b.lower { "<" } else { ">" };
             writeln!(
@@ -426,6 +450,14 @@ impl {name} {{
                 b.value
             )?;
             used.insert(b.index);
+        }
+        for &(a, b) in &f.orders {
+            writeln!(
+                code,
+                "    if {}.get() > {}.get() {{ return None; }}",
+                f.params[a].0, f.params[b].0
+            )?;
+            used.extend([a, b]);
         }
         let signature = f
             .params
