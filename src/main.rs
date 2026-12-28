@@ -6,16 +6,18 @@ use std::{
 };
 use trame::graph::{Graph, from_git};
 
-const HELP: &str = "Trame 0.2
+const HELP: &str = concat!("Trame ",env!("CARGO_PKG_VERSION"),"
   trame graph WORKSPACE                  Write the portable graph to stdout
   trame plan WORKSPACE [PATH ...]        Explain the test plan (default: Git vs HEAD)
   trame plan GRAPH.json PATH ...         Use an explicit snapshot offline
   trame test WORKSPACE [PATH ...]        Run the selected Cargo packages
 
+  trame audit WORKSPACE PACKAGE LIMIT     Isolated Rust branch probes and mutations
   trame index WORKSPACE PACKAGE           Rust item graph and fingerprints
   trame record WORKSPACE PACKAGE FILE     Record the graph and per-test coverage
   trame affected WORKSPACE FILE           Explain the proposed library tests
   trame quick WORKSPACE FILE              Run the proposed tests only
+  trame test-server WORKSPACE FILE        Repeat or qualify tests over JSON lines
   trame qualify WORKSPACE FILE            Compare selection to the complete library
   trame cover WORKSPACE PACKAGE           Write per-test LLVM coverage JSON
   trame focus REPORT.json FILE LINE       Suggest the first tests for a line
@@ -40,7 +42,7 @@ const HELP: &str = "Trame 0.2
   trame compile SOURCE.trame              Compile to Rust on stdout
   trame check SOURCE.trame [OUTPUT.rs]    Validate declarations and optionally check generated code
 
-All paths to changes are relative to the workspace root. Use qualify to check quick against all active library tests.";
+All paths to changes are relative to the workspace root. Use qualify to check quick against all active library tests.");
 
 fn module(file: &str) -> Result<trame::language::Program> {
     trame::language::Program::parse(&fs::read_to_string(file)?)
@@ -83,6 +85,12 @@ fn main() -> Result<()> {
                 ensure!(status.success(), "cargo test exited with {status}");
             }
         }
+        ("--version", []) => println!("trame {}", env!("CARGO_PKG_VERSION")),
+        ("test-server", [root, path]) => trame::impact::serve(Path::new(root), Path::new(path))?,
+        ("audit", [root, package, count]) => println!(
+            "{}",
+            trame::impact::audit(Path::new(root), package, count.parse()?)?
+        ),
         ("index", [root, pkg]) => println!(
             "{}",
             serde_json::to_string_pretty(&trame::impact::index(Path::new(root), pkg)?)?

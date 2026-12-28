@@ -18,6 +18,10 @@ use std::{
 };
 use syn::{ImplItem, Item, spanned::Spanned};
 
+mod audit;
+pub use audit::audit;
+mod resident;
+pub use resident::serve;
 type Names = BTreeSet<String>;
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
 pub struct Symbol {
@@ -397,6 +401,8 @@ pub struct Selection {
     pub priority: Vec<String>,
     pub fallback: Option<String>,
     pub total: usize,
+    pub selected_ns: u128,
+    pub total_ns: u128,
 }
 fn select(old: &Snapshot, new: &Index) -> Selection {
     let base = &old.index;
@@ -409,10 +415,13 @@ fn select(old: &Snapshot, new: &Index) -> Selection {
         priority: vec![],
         fallback: None,
         total: cov.tests.len(),
+        selected_ns: 0,
+        total_ns: cov.elapsed_ns.values().map(|&x| u128::from(x)).sum(),
     };
     let full = |mut p: Selection, why: &str| {
         p.fallback = Some(why.into());
         p.tests = cov.tests.clone();
+        p.selected_ns = p.total_ns;
         p.priority = cov.tests.iter().cloned().collect();
         p
     };
@@ -471,9 +480,19 @@ fn select(old: &Snapshot, new: &Index) -> Selection {
         }
         plan.tests.extend(hits);
     }
+    plan.selected_ns = plan
+        .tests
+        .iter()
+        .filter_map(|n| cov.elapsed_ns.get(n))
+        .map(|&x| u128::from(x))
+        .sum();
     plan.priority = plan.tests.iter().cloned().collect();
-    plan.priority
-        .sort_by_key(|test| std::cmp::Reverse(scores.get(test).copied().unwrap_or_default()));
+    plan.priority.sort_by_key(|test| {
+        (
+            std::cmp::Reverse(scores.get(test).copied().unwrap_or_default()),
+            cov.elapsed_ns.get(test).copied().unwrap_or_default(),
+        )
+    });
     plan
 }
 
@@ -496,7 +515,10 @@ fn execute(root: &Path, package: &str, tests: Option<&Names>) -> Result<(Names, 
     if let Some(names) = tests {
         cmd.arg("--exact").args(names);
     }
-    let result = cmd.output()?;
+    parse_result(cmd.output()?, tests)
+}
+
+fn parse_result(result: std::process::Output, tests: Option<&Names>) -> Result<(Names, Names)> {
     let log = String::from_utf8_lossy(&result.stdout);
     let mut ran = Names::new();
     let mut failed = Names::new();
@@ -507,6 +529,7 @@ fn execute(root: &Path, package: &str, tests: Option<&Names>) -> Result<(Names, 
         else {
             continue;
         };
+        let name = name.strip_suffix(" - should panic").unwrap_or(name);
         if result == "ok" || result == "FAILED" {
             ran.insert(name.to_owned());
         }
@@ -525,7 +548,7 @@ fn execute(root: &Path, package: &str, tests: Option<&Names>) -> Result<(Names, 
     Ok((ran, failed))
 }
 
-pub fn analyze(root: &Path, path: &Path, mode: &str) -> Result<()> {
+fn load(path: &Path) -> Result<Snapshot> {
     let snapshot: Snapshot = serde_json::from_slice(&fs::read(path)?)?;
     ensure!(
         snapshot.version == 1
@@ -543,6 +566,11 @@ pub fn analyze(root: &Path, path: &Path, mode: &str) -> Result<()> {
                 .all(|hits| hits.is_subset(&snapshot.coverage.tests)),
         "invalid coverage"
     );
+    Ok(snapshot)
+}
+
+pub fn analyze(root: &Path, path: &Path, mode: &str) -> Result<()> {
+    let snapshot = load(path)?;
     let current = refresh(root, &snapshot.index.package, Some(&snapshot.index))?;
     let plan = select(&snapshot, &current);
     if mode == "affected" {

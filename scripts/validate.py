@@ -1,0 +1,98 @@
+"""Measure resident and one-shot test selection on disposable Osage packages."""
+import argparse
+import json
+from pathlib import Path
+import shutil
+import statistics
+import subprocess
+import tempfile
+import time
+
+CASES = {
+    "osage-geometry": ("indexed.rs", " + size_of_val(self.draws())",
+                       " + (size_of_val(self.draws()))", ""),
+    "osage-sound-analysis": ("wav.rs", 'out.extend_from_slice(b"RIFF");',
+                             'out.extend_from_slice(&[82, 73, 70, 70]);',
+                             'out.extend_from_slice(b"FAIL");'),
+}
+
+
+def compare(cli, root, package, snapshot, count):
+    name, before, valid, broken = CASES[package]
+    path = root / "crates" / package / "src" / name
+    original = path.read_text()
+    if original.count(before) != 1:
+        raise RuntimeError(f"unrecognised fixture {name}")
+    samples = {"quick": [], "full": [], "cargo": []}
+    cargo = ["cargo", "test", "--lib", "--frozen", "-p", package, "--", "--test-threads=1"]
+    with subprocess.Popen([cli, "test-server", root, snapshot], text=True,
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as runner:
+        def request(mode):
+            start = time.perf_counter_ns()
+            runner.stdin.write(json.dumps({"op":mode})+"\n")
+            runner.stdin.flush()
+            row = json.loads(runner.stdout.readline())
+            row["wall_ns"] = time.perf_counter_ns()-start
+            if row.get("error") or row.get("missed") or row.get("unstable"):
+                raise RuntimeError(row)
+            return row
+        try:
+            path.write_text(original.replace(before, valid))
+            first = request("qualify")
+            if not (first["ok"] and 0 < first["selected_run"] < first["total"]):
+                raise RuntimeError(first)
+            for i in range(count):
+                order = ["quick","full","cargo"]
+                for mode in order[i%3:]+order[:i%3]:
+                    if mode == "cargo":
+                        start = time.perf_counter_ns()
+                        subprocess.run(cargo, cwd=root, capture_output=True, check=True)
+                        samples[mode].append(time.perf_counter_ns()-start)
+                    else:
+                        row = request(mode)
+                        if not row["ok"] or not row["reused"]:
+                            raise RuntimeError(row)
+                        samples[mode].append(row["wall_ns"])
+            path.write_text(original.replace(before, broken))
+            fault = request("qualify")
+            if fault["ok"] or not fault["failures"] or fault["reused"]:
+                raise RuntimeError(fault)
+        finally:
+            runner.stdin.close()
+            path.write_text(original)
+    if runner.returncode:
+        raise RuntimeError("test server failed")
+    return {"package":package, "first":first, "fault":fault, "samples_ns":samples,
+            "median_ms":{k: statistics.median(v)/1e6 for k,v in samples.items()}}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("osage", type=Path)
+    parser.add_argument("--trame", type=Path, default=Path("target/release/trame"))
+    parser.add_argument("--samples", type=int, default=5)
+    parser.add_argument("--package", choices=CASES)
+    args = parser.parse_args()
+    if args.samples < 1:
+        parser.error("need at least one sample")
+    for package in ([args.package] if args.package else CASES):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            member = Path("crates")/package
+            shutil.copytree(args.osage/member, root/member, symlinks=True,
+                            ignore=shutil.ignore_patterns("target",".git",".trame"))
+            if any(p.is_symlink() for p in (root/member).rglob("*")):
+                raise RuntimeError("unexpected symlink")
+            (root/"Cargo.toml").write_text(
+                '[workspace]\nresolver="3"\nmembers=["crates/*"]\n[workspace.package]\n'
+                'version="0.1.0"\nedition="2024"\nrust-version="1.90"\n'
+                'repository="https://github.com/smichea/osage"\n[profile.test]\nopt-level=2\n')
+            subprocess.run(["cargo","generate-lockfile","--offline"],cwd=root,check=True)
+            snapshot = root/"record.json"
+            cli = args.trame.resolve()
+            subprocess.run([cli,"record",root,package,snapshot],check=True)
+            print(json.dumps(compare(cli,root,package,snapshot,args.samples)),flush=True)
+
+
+if __name__ == "__main__":
+    main()

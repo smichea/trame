@@ -12,6 +12,8 @@ use std::process::Command;
 pub struct Coverage {
     pub(crate) version: u32,
     pub(crate) package: String,
+    #[serde(default)]
+    pub(crate) elapsed_ns: BTreeMap<String, u64>,
     pub(crate) tests: BTreeSet<String>,
     pub(crate) ignored: BTreeSet<String>,
     pub(crate) files: BTreeMap<PathBuf, BTreeMap<usize, BTreeSet<String>>>,
@@ -107,6 +109,10 @@ fn binary(root: &Path, package: &str, work: &Path) -> Result<PathBuf> {
             .env("LLVM_PROFILE_FILE", work.join("build-%p-%m.profraw"))
             .env("CARGO_TARGET_DIR", work.join("target")),
     )?;
+    Ok(test_executable(&build)?.0)
+}
+
+pub(crate) fn test_executable(build: &[u8]) -> Result<(PathBuf, PathBuf)> {
     let mut paths = Vec::new();
     for line in build.split(|&v| v == b'\n').filter(|l| !l.is_empty()) {
         let row: serde_json::Value = serde_json::from_slice(line)?;
@@ -114,7 +120,14 @@ fn binary(root: &Path, package: &str, work: &Path) -> Result<PathBuf> {
             && row["profile"]["test"] == true
             && let Some(s) = row["executable"].as_str()
         {
-            paths.push(PathBuf::from(s));
+            let manifest = Path::new(row["manifest_path"].as_str().context("missing manifest")?);
+            paths.push((
+                PathBuf::from(s),
+                manifest
+                    .parent()
+                    .context("missing source directory")?
+                    .to_owned(),
+            ));
         }
     }
     ensure!(
@@ -125,7 +138,7 @@ fn binary(root: &Path, package: &str, work: &Path) -> Result<PathBuf> {
     Ok(paths.remove(0))
 }
 
-fn list(exe: &Path, work: &Path, ignored: bool) -> Result<BTreeSet<String>> {
+pub(crate) fn list(exe: &Path, work: &Path, ignored: bool) -> Result<BTreeSet<String>> {
     let mut cmd = Command::new(exe);
     cmd.current_dir(work)
         .args(["--list", "--format", "terse"])
@@ -182,12 +195,15 @@ pub fn collect(root: &Path, package: &str) -> Result<Coverage> {
     let raw = work.join("case.profraw");
     let merged = work.join("case.profdata");
     for test in runnable.difference(&ignored) {
+        let start = std::time::Instant::now();
         let run = output(
             Command::new(&exe)
                 .current_dir(member)
                 .args(["--exact", test, "--test-threads=1"])
                 .env("LLVM_PROFILE_FILE", &raw),
         )?;
+        data.elapsed_ns
+            .insert(test.clone(), start.elapsed().as_nanos() as u64);
         ensure!(
             String::from_utf8_lossy(&run).contains("test result: ok. 1 passed"),
             "test did not run: {test}"
