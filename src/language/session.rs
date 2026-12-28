@@ -206,7 +206,7 @@ pub fn build(path: &Path) -> Result<Value> {
         .open(cache.join(format!("{id}.lock")))?;
     lock.lock()?;
     let file = cache.join(id);
-    let source = fs::read_to_string(&path)?;
+    let source = crate::sources::read(&path)?;
     let old = cached(&file).unwrap_or_default();
     let (module, stats) = Program::update(&source, &old)?;
     module.check_cases()?;
@@ -214,7 +214,7 @@ pub fn build(path: &Path) -> Result<Value> {
     let output = dir.join("module.rs");
     let changed = fs::read(&output).ok().as_deref() != Some(rust.as_bytes());
     ensure!(
-        fs::read_to_string(&path)? == source,
+        crate::sources::read(&path)? == source,
         "file changed during build"
     );
     if changed {

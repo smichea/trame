@@ -7,7 +7,6 @@ use crate::{
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use std::{
-    fs,
     io::{self, BufRead, Write},
     path::Path,
 };
@@ -79,7 +78,7 @@ fn call(source: &str, params: &Value) -> Result<Value> {
 }
 
 pub fn mcp(path: &Path) -> Result<()> {
-    let source = fs::read_to_string(path)?;
+    let source = crate::sources::read(path)?;
     let mut out = io::stdout().lock();
     let mut ready = false;
     for line in io::stdin().lock().lines() {

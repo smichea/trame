@@ -14,6 +14,7 @@ pub mod lsp;
 pub mod perf;
 pub mod project;
 pub mod report;
+pub mod sources;
 
 fn output(cmd: &mut Command) -> Result<Vec<u8>> {
     let result = cmd

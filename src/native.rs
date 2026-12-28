@@ -99,7 +99,7 @@ pub fn build(path: &Path, entry: &str, out: &Path, static_link: bool) -> Result<
             "refusing to overwrite an unrelated or modified executable"
         );
     }
-    let source = fs::read_to_string(&path)?;
+    let source = crate::sources::read(&path)?;
     let program = Program::parse(&source)?;
     let c = launcher(&program, entry)?;
     let objects = objects::build(&program, Some(entry))?;
@@ -129,7 +129,7 @@ pub fn build(path: &Path, entry: &str, out: &Path, static_link: bool) -> Result<
             .set_permissions(fs::metadata(dest)?.permissions())?;
         staged.as_file().sync_all()?;
         ensure!(
-            fs::read_to_string(&path)? == source,
+            crate::sources::read(&path)? == source,
             "source changed during compilation"
         );
         if let Some(hash) = existing {

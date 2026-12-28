@@ -88,7 +88,18 @@ pub fn validate(root: &Path, native: bool) -> Result<Value> {
     let mut sources = BTreeSet::new();
     let mut reports = vec![];
     for m in manifest.modules {
-        let text = read(&root, &m.source, &mut files)?;
+        read(&root, &m.source, &mut files)?;
+        let bundle = crate::sources::Sources::load(&root.join(&m.source))?;
+        for (rel, before) in bundle.files {
+            let abs = root.join(&m.source).canonicalize()?;
+            let input = abs.parent().unwrap().join(rel);
+            let rel = input.strip_prefix(&root)?;
+            ensure!(
+                digest(read(&root, rel, &mut files)?) == before,
+                "source changed during resolution"
+            );
+        }
+        let text = bundle.text;
         ensure!(
             sources.insert(root.join(&m.source).canonicalize()?),
             "duplicate module"

@@ -30,6 +30,7 @@ const HELP: &str = concat!("Trame ",env!("CARGO_PKG_VERSION"),"
   trame validate DIRECTORY [--native]      Check project, replay and native results
   trame init NEW_DIRECTORY                 Create a runnable project
   trame native SOURCE ENTRY OUTPUT [--static]   Build a standalone executable
+  trame modules SOURCE                     List resolved files and imports
   trame objects SOURCE [FUNCTION]          Compile changed native objects only
   trame build SOURCE ...                  Reuse checked declarations, write Rust
   trame inspect SOURCE [NAME]             Typed operations, dependencies, impact
@@ -55,7 +56,7 @@ const HELP: &str = concat!("Trame ",env!("CARGO_PKG_VERSION"),"
 All paths to changes are relative to the workspace root. Use qualify to check quick against all active library tests.");
 
 fn module(file: &str) -> Result<trame::language::Program> {
-    trame::language::Program::parse(&fs::read_to_string(file)?)
+    trame::language::Program::parse(&trame::sources::read(Path::new(file))?)
 }
 fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
@@ -179,6 +180,10 @@ fn main() -> Result<()> {
                 trame::native::build(Path::new(source), name, Path::new(out), !rest.is_empty())?
             )
         }
+        ("modules", [file]) => println!(
+            "{}",
+            serde_json::to_string_pretty(&trame::sources::Sources::load(Path::new(file))?)?
+        ),
         ("objects", [source, rest @ ..]) if rest.len() <= 1 => println!(
             "{}",
             serde_json::to_string(&trame::objects::build(
@@ -215,7 +220,7 @@ fn main() -> Result<()> {
         ("context", [file, rest @ ..]) if rest.len() <= 1 => println!(
             "{}",
             trame::assistant::context(
-                &fs::read_to_string(file)?,
+                &trame::sources::read(Path::new(file))?,
                 rest.first().map(String::as_str)
             )?
         ),
@@ -252,7 +257,7 @@ fn main() -> Result<()> {
             println!("{cases} observations match");
         }
         ("compile" | "check", [file]) => {
-            let generated = trame::language::compile(&fs::read_to_string(file)?)?;
+            let generated = trame::language::compile(&trame::sources::read(Path::new(file))?)?;
             if cmd == "compile" {
                 print!("{generated}");
             } else {
@@ -260,7 +265,7 @@ fn main() -> Result<()> {
             }
         }
         ("check", [file, compiled]) => {
-            let generated = trame::language::compile(&fs::read_to_string(file)?)?;
+            let generated = trame::language::compile(&trame::sources::read(Path::new(file))?)?;
             ensure!(
                 fs::read_to_string(compiled)? == generated,
                 "{compiled} is out of date"
