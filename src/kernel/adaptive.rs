@@ -1,5 +1,5 @@
 //! Compare complete checked execution paths. Cache a choice, never the data.
-//! GPU timing includes conversion, setup, transfers and host validation.
+//! Warm GPU timing includes conversion, transfers and host validation.
 use super::*;
 use crate::{digest, language, save};
 use serde::{Deserialize, Serialize};
@@ -42,6 +42,18 @@ fn cache_path(program: &Program, name: &str, policy: &str, n: usize) -> Result<P
         .join(format!("{key}.json")))
 }
 
+// Pack one 8 KiB tile at a time instead of allocating two entire input columns.
+fn tiles(op: Operator, pairs: &[[f64; 2]], out: &mut [f64]) {
+    let (mut x, mut y) = ([0.; 512], [0.; 512]);
+    for (part, dest) in pairs.chunks(512).zip(out.chunks_mut(512)) {
+        for (i, p) in part.iter().enumerate() {
+            x[i] = p[0];
+            y[i] = p[1];
+        }
+        local(op, &x[..part.len()], &y[..part.len()], dest);
+    }
+}
+
 struct Batch<'a> {
     program: &'a Program,
     name: &'a str,
@@ -68,9 +80,38 @@ impl Batch<'_> {
                 bail!("GPU support disabled");
             }
         }
-        let (x, y): (Vec<_>, Vec<_>) = self.input.iter().map(|p| (p[0], p[1])).unzip();
-        let mut out = vec![0.; x.len()];
-        compute(mode, self.kernel.operator, &x, &y, &mut out)?;
+        let mut out = vec![0.; self.input.len()];
+        let op = self.kernel.operator;
+        match mode {
+            "direct" => {
+                for (dst, [a, b]) in out.iter_mut().zip(self.input) {
+                    *dst = op.apply(*a, *b);
+                }
+            }
+            "tiled" | "parallel-tiled" => {
+                let jobs = if mode == "parallel-tiled" {
+                    thread::available_parallelism()
+                        .map_or(1, usize::from)
+                        .min(8)
+                } else {
+                    1
+                };
+                let n = out.len().div_ceil(jobs);
+                if jobs == 1 {
+                    tiles(op, self.input, &mut out);
+                } else {
+                    thread::scope(|s| {
+                        for (pairs, dst) in self.input.chunks(n).zip(out.chunks_mut(n)) {
+                            s.spawn(move || tiles(op, pairs, dst));
+                        }
+                    });
+                }
+            }
+            _ => {
+                let (x, y): (Vec<_>, Vec<_>) = self.input.iter().map(|p| (p[0], p[1])).unzip();
+                compute(mode, op, &x, &y, &mut out)?;
+            }
+        }
         for (&v, p) in out.iter().zip(self.input) {
             ensure!(
                 self.kernel.output.accepts(v)
@@ -85,7 +126,7 @@ impl Batch<'_> {
         Ok(report)
     }
     fn calibrate(&self) -> Result<Choice> {
-        let mut modes = vec!["scalar", "parallel"];
+        let mut modes = vec!["scalar", "parallel", "direct", "tiled", "parallel-tiled"];
         if avx() {
             modes.push("avx");
         }
@@ -160,7 +201,13 @@ pub(super) fn choose(
     let cached = fs::read(&path)
         .ok()
         .and_then(|b| serde_json::from_slice::<Choice>(&b).ok())
-        .filter(|c| !profile && matches!(c.best.as_str(), "scalar" | "parallel" | "avx" | "gpu"));
+        .filter(|c| {
+            !profile
+                && matches!(
+                    c.best.as_str(),
+                    "scalar" | "parallel" | "avx" | "gpu" | "direct" | "tiled" | "parallel-tiled"
+                )
+        });
     let hit = cached.is_some();
     let mut choice = match cached {
         Some(c) => c,

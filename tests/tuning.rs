@@ -50,3 +50,41 @@ fn adaptive_execution_caches_only_validated_choices_and_rechecks_values() {
     .unwrap();
     assert_eq!(run("[[5,1]]")["cache_hit"], false);
 }
+#[test]
+fn memory_layout_variants_qualify_tails_and_preserve_order() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut c = Command::new(env!("CARGO_BIN_EXE_trame"))
+        .env("XDG_CACHE_HOME", tmp.path())
+        .args(["stream", "examples/geometry.trame", "retained", "adaptive"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let data = (0..1031).map(|n| [n as f64, 2.0]).collect::<Vec<_>>();
+    let mut w = c.stdin.take().unwrap();
+    writeln!(w, "{}", json!(data)).unwrap();
+    writeln!(w, "invalid").unwrap();
+    writeln!(w, "[[10,2]]").unwrap();
+    drop(w);
+    let r = c.wait_with_output().unwrap();
+    assert!(r.status.success());
+    let lines: Vec<Value> = String::from_utf8(r.stdout)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    for key in ["tiled", "direct", "parallel-tiled"] {
+        assert_eq!(
+            lines[0]["calibration"]["samples_ns"][key]
+                .as_array()
+                .unwrap()
+                .len(),
+            5
+        )
+    }
+    for (i, v) in lines[0]["values"].as_array().unwrap().iter().enumerate() {
+        assert_eq!(v.as_f64(), Some(i as f64 / 2.0));
+    }
+    assert!(lines[1]["error"].is_string());
+    assert_eq!(lines[2]["values"], json!([5.0]));
+}

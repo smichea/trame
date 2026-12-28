@@ -6,6 +6,10 @@ use serde_json::{Value, json};
 use std::{hint::black_box, thread, time::Instant};
 
 mod adaptive;
+pub fn release() {
+    #[cfg(feature = "gpu")]
+    crate::gpu::release();
+}
 const MAX_LEN: usize = 1 << 22;
 pub struct Kernel<'a> {
     pub operator: Operator,

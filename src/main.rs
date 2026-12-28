@@ -37,6 +37,7 @@ const HELP: &str = concat!("Trame ",env!("CARGO_PKG_VERSION"),"
   trame emit SOURCE llvm                  Standalone LLVM IR for pure functions
   trame emit SOURCE wgsl FUNCTION         WGSL compute shader for a binary kernel
   trame profile SOURCE FUNCTION COUNT [gpu|adaptive|adaptive-f32]
+  trame stream SOURCE FUNCTION MODE       Reuse devices across JSON-line batches
   trame batch SOURCE FUNCTION scalar|avx|parallel|auto|gpu|adaptive|adaptive-f32   Read JSON pairs on stdin
   trame run SOURCE FUNCTION [VALUES ...] [--allow-env]
   trame verify SOURCE [NEW_REPLAY.json]   Exercise examples and boundary conditions
@@ -59,6 +60,11 @@ fn module(file: &str) -> Result<trame::language::Program> {
     trame::language::Program::parse(&trame::sources::read(Path::new(file))?)
 }
 fn main() -> Result<()> {
+    let status = cli();
+    trame::kernel::release();
+    status
+}
+fn cli() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     let Some((cmd, args)) = args.split_first() else {
         println!("{HELP}");
@@ -154,6 +160,19 @@ fn main() -> Result<()> {
                 "{}",
                 trame::kernel::execute(&module(file)?, name, mode, Some(count.parse()?), vec![])?
             );
+        }
+        ("stream", [file, name, mode]) => {
+            use std::io::{BufRead, Write};
+            let program = module(file)?;
+            let mut out = std::io::stdout().lock();
+            for line in std::io::stdin().lock().lines() {
+                let row = serde_json::from_str(&line?)
+                    .map_err(anyhow::Error::from)
+                    .and_then(|pairs| trame::kernel::execute(&program, name, mode, None, pairs))
+                    .unwrap_or_else(|e| serde_json::json!({"error":format!("{e:#}")}));
+                writeln!(out, "{row}")?;
+                out.flush()?;
+            }
         }
         ("batch", [file, name, mode]) => {
             let pairs = serde_json::from_reader(std::io::stdin().lock())?;
