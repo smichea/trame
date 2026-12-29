@@ -1,6 +1,6 @@
 # Trame
 
-Trame 2.0 permet d’écrire des applications en ligne de commande, de compiler
+Trame 2.1 permet d’écrire des applications en ligne de commande, de compiler
 des calculs avec des contrats vérifiés et de choisir les tests Rust à
 relancer après une modification.
 
@@ -70,6 +70,7 @@ On peut aussi lancer directement `$t verify examples/geometry.trame`.
 | Comprendre le graphe et vérifier une proposition de code | [Éditeur et outils IA](docs/guide-2.0.md#17-édition-et-assistance-par-ia) |
 | Décrire une unité, un intervalle, une précondition ou un effet | [Langage et exemples](docs/langage.md) |
 | Développer en continu, configurer un éditeur ou interroger le graphe | [Environnement](docs/environnement.md) |
+| Suivre toutes les bibliothèques et tous les exécutables Rust d’un espace Cargo | [Campagnes multi-paquets 2.1](docs/workspace.md) |
 | Comparer les tests proposés à tous les tests unitaires actifs | [Sélection vérifiée](#sélection-vérifiée) |
 | Choisir une variante CPU, générer LLVM ou tester le GPU | [Calcul numérique](docs/environnement.md#calcul-numérique) |
 | Reproduire les campagnes de validation | [Mesures 2.0](docs/validation-2.0.md), [mesures 1.0](docs/validation-1.0.md) et [référence 0.2](docs/validation.md) |

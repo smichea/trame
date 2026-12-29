@@ -22,7 +22,9 @@ mod audit;
 pub use audit::audit;
 mod daily;
 mod resident;
+mod workspace;
 pub use daily::daily;
+pub use daily::daily_packages;
 pub use resident::serve;
 type Names = BTreeSet<String>;
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
@@ -199,6 +201,14 @@ impl Extract<'_> {
 }
 
 fn collect(dir: &Path, paths: &mut Vec<PathBuf>) -> Result<()> {
+    collect_except(dir, paths, &BTreeSet::new())
+}
+
+fn collect_except(
+    dir: &Path,
+    paths: &mut Vec<PathBuf>,
+    excluded: &BTreeSet<PathBuf>,
+) -> Result<()> {
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let path = entry.path();
@@ -208,10 +218,13 @@ fn collect(dir: &Path, paths: &mut Vec<PathBuf>) -> Result<()> {
         ) {
             continue;
         }
+        if excluded.contains(&path) {
+            continue;
+        }
         let ty = entry.file_type()?;
         ensure!(!ty.is_symlink(), "unsupported symlink {}", path.display());
         if ty.is_dir() {
-            collect(&path, paths)?;
+            collect_except(&path, paths, excluded)?;
         } else if ty.is_file() {
             paths.push(path);
         }
@@ -273,7 +286,6 @@ fn refresh(root: &Path, package: &str, old: Option<&Index>) -> Result<Index> {
         ))
     })?;
     let mut roots = BTreeSet::new();
-    let mut reused = BTreeSet::new();
     ensure!(
         graph.packages.contains_key(package),
         "unknown package {package}"
@@ -281,8 +293,6 @@ fn refresh(root: &Path, package: &str, old: Option<&Index>) -> Result<Index> {
     let mut todo = vec![package];
     let mut seen = BTreeSet::new();
     let mut files = BTreeMap::new();
-    let mut interfaces = BTreeMap::new();
-    let mut symbols = BTreeMap::new();
     while let Some(name) = todo.pop() {
         if !seen.insert(name) {
             continue;
@@ -297,32 +307,61 @@ fn refresh(root: &Path, package: &str, old: Option<&Index>) -> Result<Index> {
             let relative = path.strip_prefix(root)?.to_path_buf();
             let bytes = fs::read(&path)?;
             files.insert(relative.clone(), digest(&bytes));
-            if name == package
-                && relative.starts_with(member.directory.join("src"))
-                && path.extension().is_some_and(|s| s == "rs")
-            {
-                if let Some(base) = old
-                    && base.files.get(&relative) == files.get(&relative)
-                    && let Some(signature) = base.interfaces.get(&relative)
-                {
-                    interfaces.insert(relative.clone(), signature.clone());
-                    reused.insert(relative);
-                    continue;
-                }
-                let text = std::str::from_utf8(&bytes)?;
-                let mut file = syn::parse_file(text)
-                    .map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
-                Extract {
-                    path: &relative,
-                    text,
-                    items: &mut symbols,
-                }
-                .walk("", &mut file.items)?;
-                interfaces.insert(relative, digest(file.to_token_stream().to_string()));
-            }
         }
     }
     global_inputs(root, &mut files)?;
+    syntax_index(
+        root,
+        package,
+        &graph.packages[package].directory,
+        roots,
+        files,
+        settings(&rustc, &graph)?,
+        old,
+    )
+}
+
+fn syntax_index(
+    root: &Path,
+    package: &str,
+    directory: &Path,
+    roots: BTreeSet<PathBuf>,
+    files: BTreeMap<PathBuf, String>,
+    settings: String,
+    old: Option<&Index>,
+) -> Result<Index> {
+    let mut interfaces = BTreeMap::new();
+    let mut symbols = BTreeMap::new();
+    let mut reused = BTreeSet::new();
+    let src = directory.join("src");
+    for relative in files.keys() {
+        if relative.starts_with(&src) && relative.extension().is_some_and(|s| s == "rs") {
+            if let Some(base) = old
+                && base.files.get(relative) == files.get(relative)
+                && let Some(signature) = base.interfaces.get(relative)
+            {
+                interfaces.insert(relative.clone(), signature.clone());
+                reused.insert(relative.clone());
+                continue;
+            }
+            let path = root.join(relative);
+            let bytes = fs::read(&path)?;
+            ensure!(
+                digest(&bytes) == files[relative],
+                "input changed during indexing"
+            );
+            let text = std::str::from_utf8(&bytes)?;
+            let mut file =
+                syn::parse_file(text).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
+            Extract {
+                path: relative,
+                text,
+                items: &mut symbols,
+            }
+            .walk("", &mut file.items)?;
+            interfaces.insert(relative.clone(), digest(file.to_token_stream().to_string()));
+        }
+    }
     if let Some(base) = old {
         for (id, s) in &base.symbols {
             if reused.contains(&s.file) {
@@ -331,7 +370,6 @@ fn refresh(root: &Path, package: &str, old: Option<&Index>) -> Result<Index> {
         }
     }
     resolve(&mut symbols, &reused);
-    let settings = settings(&rustc, &graph)?;
     Ok(Index {
         package: package.into(),
         symbols,

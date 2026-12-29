@@ -20,7 +20,7 @@ pub struct Coverage {
 }
 
 impl Coverage {
-    fn ingest(&mut self, root: &Path, lcov: &str, test: &str) -> Result<()> {
+    pub(crate) fn ingest(&mut self, root: &Path, lcov: &str, test: &str) -> Result<()> {
         self.tests.insert(test.to_owned());
         let mut current = None;
         for line in lcov.lines() {
