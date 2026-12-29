@@ -61,7 +61,12 @@ def timings():
             width = 100 * value / max(full, local)
             rows.append(f'<div>{name}<span style="width:{width:.2f}%"></span><b>{value:,.2f} ms</b></div>')
         rows.append("</div>")
-    return "\n".join(rows), f"{100 * (1 - after / before):.2f}"
+    return {
+        "@TIMINGS@": "\n".join(rows),
+        "@SAVED@": f"{100 * (1 - after / before):.2f}",
+        "@BEFORE@": f"{before / 1000:.2f}",
+        "@AFTER@": f"{after / 1000:.2f}",
+    }
 
 
 def link(source, href):
@@ -170,12 +175,12 @@ def build():
     (OUT / "data").mkdir(parents=True)
     for name in ("style.css", "site.js", "mark.svg", "trace.svg", "social.png"):
         shutil.copyfile(SITE / name, OUT / name)
-    rows, saved = timings()
     main = (SITE / "index.html").read_text()
-    write("", "Trame · A programming language and test selection for Rust",
-          "Check numeric contracts, build native apps and trace edits across a Rust workspace. "
-          "Try a reproducible five-test example.",
-          main.replace("@TIMINGS@", rows).replace("@SAVED@", saved))
+    for key, value in timings().items():
+        main = main.replace(key, value)
+    write("", "Trame · Faster Rust tests and a language for native apps",
+          "Run fewer tests after a Rust edit. Write Trame to check units and numeric ranges "
+          "at compile time. Try both demos and explore the Osage benchmarks.", main)
     help_text = subprocess.check_output(["pandoc", "--help"], text=True)
     flag = "--syntax-highlighting=none" if "--syntax-highlighting" in help_text else "--no-highlight"
     for source, path in PAGES.items():

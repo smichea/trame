@@ -3,14 +3,21 @@
     <div class="wrap hero">
       <div>
         <a class="release" href="https://github.com/smichea/trame/releases/tag/v2.1.0">
-          <b>v2.1.0</b> Cargo workspace support <span aria-hidden="true">↗</span>
+          <b>v2.1.0</b> Release notes <span aria-hidden="true">↗</span>
         </a>
-        <h1>Change code.<br><span>Trace the impact.</span></h1>
-        <p>Trame is a programming language for checked calculations and native apps. Its Rust tools trace dependencies to find the tests your edit can affect.</p>
+        <h1>Speed up Rust tests.<br><span>Catch bugs earlier.</span></h1>
+        <p><strong>Trame is a testing tool for Rust.</strong> It uses Cargo dependencies and test coverage to run fewer tests after a local edit.</p>
+        <p><strong>It’s also a programming language.</strong> The Trame compiler checks units and numeric ranges before building native apps.</p>
         <div class="actions">
-          <a class="button" href="docs/">Get started <span aria-hidden="true">→</span></a>
-          <a class="button subtle" href="#demo">Explore the demo <span aria-hidden="true">↓</span></a>
+          <a class="button" href="#demo">Try the Rust demo <span aria-hidden="true">↓</span></a>
+          <a class="button subtle" href="#language">Try the language <span aria-hidden="true">↓</span></a>
         </div>
+        <a class="evidence" href="#benchmarks">
+          <strong>@SAVED@%</strong>
+          <span><b>less validation time in Osage</b>
+            <span>@BEFORE@ s → @AFTER@ s · Two libraries, warm builds</span></span>
+          <span aria-hidden="true">↘</span>
+        </a>
       </div>
       <img class="trace" src="trace.svg" width="620" height="526"
            alt="A change to postage affects two of three packages and reaches two of five tests.">
@@ -19,17 +26,17 @@
   <section class="wrap section" id="demo">
     <div class="line">
       <div>
-        <div class="eyebrow">Rust demo</div>
+        <div class="eyebrow">Rust test selection</div>
         <h2>Which tests should run?</h2>
       </div>
       <a class="more" href="docs/parcel/">Run this example locally <span aria-hidden="true">→</span></a>
     </div>
-    <p>A 500 g parcel ships at the lower rate. Compare two edits to that rule in a three-package Cargo workspace.</p>
+    <p>A 500 g parcel ships at the lower rate. Compare two edits in a three-package Cargo workspace. Trame selects two tests, then checks the result against all five.</p>
     <div class="console">
       <div class="controls">
         <div class="choices" role="group" aria-label="Compare recorded edits" hidden>
-          <button type="button" aria-pressed="true" data-bug="false">Equivalent edit</button>
-          <button type="button" aria-pressed="false" data-bug="true">Boundary bug</button>
+          <button type="button" aria-pressed="true" data-alternate="false">Equivalent edit</button>
+          <button type="button" aria-pressed="false" data-alternate="true">Boundary bug</button>
         </div>
         <span class="caption">Recorded runs</span>
       </div>
@@ -49,13 +56,55 @@
         </div>
       </div>
     </div>
-    <p id="explain">For whole grams, both rules charge 390 cents at 500 g. The two selected tests pass, as do all five in the reference run.</p>
+    <p class="explanation">For whole grams, both rules charge 390 cents at 500 g. The two selected tests pass, as do all five in the reference run.</p>
     <noscript><p>Changing the limit to <code>grams &lt; 500</code> instead raises the fee to 650 cents. Both selected tests fail.</p></noscript>
   </section>
-  <section class="band">
+  <section class="band" id="language">
     <div class="wrap section">
-      <div class="eyebrow">Inside Trame</div>
-      <h2>Start with Rust or write in Trame.</h2>
+      <div class="line">
+        <div>
+          <div class="eyebrow">Trame language</div>
+          <h2>Can a budget go negative?</h2>
+        </div>
+        <a class="more" href="docs/#run-your-first-contract">Run the full example →</a>
+      </div>
+      <p>A graphics engine has a budget of up to one million triangles per frame. Trame checks that subtracting the triangles already drawn can never leave a negative balance.</p>
+      <div class="console">
+        <div class="controls">
+          <div class="choices" role="group" aria-label="Compare compiler checks" hidden>
+            <button type="button" aria-pressed="true" data-alternate="false">With a guard</button>
+            <button type="button" aria-pressed="false" data-alternate="true">Without a guard</button>
+          </div>
+          <span class="caption">Recorded compiler checks</span>
+        </div>
+        <div class="playback" aria-live="polite" aria-atomic="true">
+          <div class="editor">
+            <div class="bar">budget.trame</div>
+            <pre class="contract"><code><i>type</i> Budget = <b>finite</b>(0, 1000000) <i>unit</i> triangle
+<i>fn</i> <b>left</b>(limit: Budget, spent: Budget) -&gt; Budget<mark id="guard"> requires spent &lt;= limit</mark><span> = limit - spent</span></code></pre>
+          </div>
+          <div class="results">
+            <div class="bar">Compiler decision</div>
+            <div id="accepted">
+              <strong>Accepted</strong>
+              <div class="test"><code>left(12000, 4300)</code><b>7700</b></div>
+              <div class="test"><code>left(100, 101)</code><b>none</b></div>
+            </div>
+            <div id="rejected" hidden>
+              <strong>Rejected</strong>
+              <code>cannot prove Budget contains [-1000000, 1000000]</code>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p class="explanation">The compiler can prove the subtraction stays in range. At runtime, a request over budget returns <code>none</code> before the subtraction runs.</p>
+      <noscript><p>Remove the precondition and the compiler rejects the function because the result could be negative.</p></noscript>
+    </div>
+  </section>
+  <section>
+    <div class="wrap section">
+      <div class="eyebrow">More tools</div>
+      <h2>What else can Trame do?</h2>
       <div class="features">
         <div>
           <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="12" width="8" height="8" rx="2"/><rect x="21" y="3" width="8" height="8" rx="2"/><rect x="21" y="21" width="8" height="8" rx="2"/><path d="M11 16h3q2 0 2-2v-5q0-2 2-2h3M14 16q2 0 2 2v5q0 2 2 2h3"/></svg>
@@ -65,9 +114,9 @@
         </div>
         <div>
           <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M9 4H4v24h5M23 4h5v24h-5M10 16l4 4 8-9"/></svg>
-          <h3>Check numeric contracts</h3>
-          <p>Give values units and ranges. State what a function requires and guarantees. See how the compiler checks a subtraction against a budget.</p>
-          <a class="more" href="docs/language/">Explore the language →</a>
+          <h3>Compare CPU and GPU paths</h3>
+          <p>Time different ways of running a numeric function. Trame checks candidate results against a reference before choosing an implementation.</p>
+          <a class="more" href="docs/guide/#14-cpu-and-gpu-selection">Profile a calculation →</a>
         </div>
         <div>
           <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="6" y="6" width="20" height="20" rx="4"/><path d="M12 2v4m8-4v4m-8 20v4m8-4v4M2 12h4m-4 8h4m20-8h4m-4 8h4M12 12h8v8h-8z"/></svg>
@@ -80,12 +129,12 @@
   </section>
   <section class="wrap section" id="benchmarks">
     <div class="eyebrow">Benchmarks · Trame 2.0</div>
-    <h2>How long from edit to result?</h2>
-    <p>Median wall time for nine edits per strategy in two isolated Osage libraries, including compilation. Each row has its own scale.</p>
+    <h2>From @BEFORE@ s to @AFTER@ s across two Osage libraries.</h2>
+    <p>The total adds the median time for geometry to the median for audio analysis. Each library ran in isolation with warm caches. We measured nine edits per strategy, including compilation. Each row has its own scale.</p>
     <div class="chart">
       @TIMINGS@
     </div>
-    <p>With warm caches, the sum of the two medians fell by <strong>@SAVED@%</strong>. Most of the gain came from audio. The experiment combined a resident server, a lighter build profile and test selection. Results vary by project.</p>
+    <p>The combined validation time fell by <strong>@SAVED@%</strong>. Audio accounted for most of that gain. The experiment combined a resident server, a lighter build profile and test selection. Results vary by project.</p>
     <div class="actions">
       <a class="more" href="docs/measurements/">See the method and limits →</a>
       <a class="more" href="data/editions-osage-2.0.csv" download>Download the CSV ↓</a>

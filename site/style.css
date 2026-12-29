@@ -43,7 +43,7 @@ footer .logo { font-size: 21px; margin-right: auto; color: var(--ink) }
   grid-template-columns: 52% 48%;
   align-items: center;
   min-height: 500px;
-  padding-block: clamp(42px, 4vw, 66px);
+  padding-block: clamp(36px, 3.4vw, 58px);
 }
 .trace { width: 106%; height: auto; margin: 0 -4% 0 -2% }
 .release {
@@ -58,9 +58,28 @@ footer .logo { font-size: 21px; margin-right: auto; color: var(--ink) }
 .release b { font: 600 13px/1 var(--mono); background: #e7ebff; border-radius: 6px; padding: 7px 10px; color: #2c41e3 }
 .release span { color: var(--blue) }
 h1, h2, h3 { letter-spacing: -.05em; text-wrap: balance; line-height: 1.12 }
-.hero h1 { font-size: clamp(44px, 5.25vw, 72px); font-weight: 730; letter-spacing: -.066em; line-height: 1.045; margin: 29px 0 23px }
+.hero h1 { font-size: clamp(38px, 4.82vw, 66px); font-weight: 730; letter-spacing: -.066em; line-height: 1.045; margin: 21px 0 19px }
 .hero h1 span { color: var(--blue); white-space: nowrap }
-.hero p { max-width: 485px; font-size: clamp(17px, 1.44vw, 20px); letter-spacing: -.015em }
+.hero p { max-width: min(96%, 545px); font-size: clamp(17px, 1.35vw, 19px); line-height: 1.5; letter-spacing: -.012em }
+.hero p + p { margin-top: 12px }
+.hero p strong { color: var(--ink); font-weight: 650 }
+.hero .actions { margin-top: 25px }
+.evidence {
+  display: flex;
+  gap: clamp(12px, 1.4vw, 22px);
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 31px;
+  padding-top: 22px;
+  border-top: 1px solid #cdd6f0;
+  line-height: 1.4;
+}
+.evidence strong { font-size: clamp(36px, 3.85vw, 54px); font-weight: 700; line-height: 1; color: var(--blue); letter-spacing: -.065em }
+.evidence b { display: block; font-size: 17px; letter-spacing: -.02em }
+.evidence span span { color: var(--body); font-size: 14px }
+.evidence > span:last-child { color: var(--blue); font-size: 23px }
+.evidence:hover b { text-decoration: underline; text-underline-offset: 3px }
 p { color: var(--body) }
 .actions { flex-wrap: wrap; gap: 16px; margin-top: 32px }
 .button {
@@ -112,7 +131,7 @@ h3 { font-size: 23px; letter-spacing: -.04em }
 .bar { color: #b7c1de; margin-bottom: 20px; font-size: 13px; letter-spacing: .08em }
 .editor .bar { text-transform: none; font-weight: 400; letter-spacing: .02em; font-size: 15px }
 .editor pre, .editor code { font-size: inherit; line-height: inherit }
-.editor pre span { display: inline-block; padding: 0 10px 0 28px; min-width: 100%; position: relative; border-radius: 4px }
+#demo .editor pre span { display: inline-block; padding: 0 10px 0 28px; min-width: 100%; position: relative; border-radius: 4px }
 .editor i { color: #e7a9ff; font-style: normal }
 .editor b { color: #94beff }
 .editor em { color: #ffc98c; font-style: normal }
@@ -120,11 +139,17 @@ h3 { font-size: 23px; letter-spacing: -.04em }
 .new { color: #8aebc7; background: #3febac1a }
 .old::before, .new::before { position: absolute; left: 8px; content: "−" }
 .new::before { content: "+" }
-.test strong { font: 600 13px var(--mono); color: #7decc2; text-transform: uppercase }
-.failed strong { color: #ff909e }
+.test strong, #accepted strong, #rejected strong { font: 600 13px var(--mono); color: #7decc2; text-transform: uppercase }
+.failed strong, #rejected strong { color: #ff909e }
+#accepted strong, #rejected strong { display: block; margin: 0 0 16px; font-size: 15px }
+#rejected code { display: block; color: #ffbec2; line-height: 1.6 }
+.contract { white-space: pre-wrap; overflow-wrap: anywhere }
+.contract span, #guard:not([hidden]) { white-space: pre; display: inline-block; padding: 0 .45em 0 .7em }
+#guard { color: #87efca; background: #3febac1a; border-radius: 4px }
+#benchmarks { border-top: 1px solid var(--line) }
 .outcome { margin-top: 15px; padding-top: 13px; border-top: 1px solid #323b54; font-size: 14px; color: #cbd6f9 }
 .outcome span { margin-left: 16px; color: white }
-#explain { font-size: 16px; max-width: 960px; min-height: 3.2em }
+.explanation { font-size: 16px; max-width: 960px; min-height: 3.2em }
 .band { background: var(--wash); border-block: 1px solid var(--line) }
 .features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6%; margin-top: 48px }
 .features > div { display: flex; flex-direction: column }
@@ -183,12 +208,17 @@ th { color: var(--ink); background: var(--wash) }
   .docs { grid-template-columns: 180px minmax(0, 1fr); max-width: 1010px }
   .toc { display: none }
   .playback { font-size: 14px }
-  .hero p { max-width: 420px }
+  .hero p { max-width: 96% }
+  .hero .button { padding: 0 16px; gap: 12px; font-size: 15px }
 }
 @media (max-width: 980px) {
   .wrap { width: 90% }
   .button { padding: 0 15px; font-size: 15px; gap: 10px }
-  .hero h1 { font-size: 5.3vw }
+  .hero h1 { font-size: 4.8vw }
+  .evidence > span:last-child { display: none }
+  .evidence b { font-size: 15px }
+  .evidence span span { font-size: 13px }
+  .hero .button { padding: 0 12px; gap: 8px; font-size: 14px }
   .hero p { font-size: 16px }
   .playback { font-size: 13px }
   .features { gap: 3% }
@@ -209,10 +239,12 @@ th { color: var(--ink); background: var(--wash) }
   .logo { font-size: 23px; gap: 8px }
   .logo img { width: 25px; height: auto }
   .top nav { order: 2; width: 100%; justify-content: space-between; gap: 8px; font-size: 14px }
-  .hero { display: block; padding: 46px 0 12px }
-  .hero h1 { font-size: clamp(34px, 10.1vw, 62px); margin: 23px 0 19px }
-  .hero p { font-size: 17px; max-width: 500px }
-  .hero .actions { margin-top: 23px }
+  .hero { display: block; padding: 31px 0 12px }
+  .hero h1 { font-size: clamp(30px, 9.05vw, 59px); margin: 18px 0 16px }
+  .hero p { font-size: 16px; max-width: 535px }
+  .hero .button { padding: 0 14px; gap: 10px; font-size: 15px }
+  .evidence { margin-top: 24px; padding-top: 20px }
+  .hero .actions { margin-top: 21px }
   .trace { display: block; width: 94%; max-width: 440px; margin: 34px auto 0 }
   .intro { background: radial-gradient(ellipse 75% 50% at 50% 80%, #e0e7ff, transparent), #fafbff }
   .section { padding-block: 43px }
@@ -239,17 +271,32 @@ th { color: var(--ink); background: var(--wash) }
   .controls, .editor, .results { padding-inline: 14px }
   .caption { font-size: 10px }
   .editor pre { font-size: min(3vw, 14px) }
-  .editor pre span { padding: 0 1px 0 16px }
-  .editor pre span::before { left: 2px }
+  #demo .editor pre span { padding: 0 1px 0 16px }
+  #demo .editor pre span::before { left: 2px }
   .playback { font-size: 13px }
   .outcome { font-size: 12px }
-  .button { font-size: 14px; padding: 0 13px; gap: 7px; height: 46px }
+  .hero .button { font-size: 14px; padding: 0 11px; gap: 6px; height: 46px }
+  .top nav { font-size: 13px }
+  .evidence { gap: 12px }
+  .evidence strong { font-size: 35px }
+  .evidence b { font-size: 14px }
+  .evidence span span { display: block; font-size: 12px }
+  .hero h1 { font-size: 9.1vw }
+  .editor .contract { font-size: 12px }
 }
 @media (max-width: 375px) {
-  .button { padding: 0 9px; gap: 5px; font-size: 13px }
+  .hero .button { padding: 0 7px; gap: 5px; font-size: 13px }
   .hero p { font-size: 16px }
-  .hero h1 { font-size: 9.9vw }
-  .release, .top nav { font-size: 13px }
+  .hero h1 { font-size: 9.05vw }
+  .evidence strong { font-size: 32px }
+  .release, .top nav { font-size: 12px }
   .release { gap: 7px }
   footer .wrap { gap: 14px }
+}
+@media (max-width: 350px) {
+  .hero .button span { display: none }
+  .top nav { font-size: 11px }
+  .hero p { font-size: 15px }
+  .evidence { gap: 9px }
+  .evidence b { font-size: 13px }
 }

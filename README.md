@@ -2,10 +2,18 @@
 
 [Website](https://smichea.github.io/trame/) · [Documentation](https://smichea.github.io/trame/docs/) · [Examples](examples) · [CI](https://github.com/smichea/trame/actions/workflows/ci.yml)
 
-Trame is a programming language and a set of tools for working with Rust.
-Use it to check numeric constraints, build native command-line applications,
-or find which tests an edit can affect in an existing Cargo workspace.
+Trame helps you **test Rust changes faster**. It uses Cargo dependencies
+and per-test coverage to select tests after a local edit. Try the
+[five-test demo](docs/parcel.md) in an existing Rust toolchain.
+
+Trame is also a **programming language**. Its compiler checks units and
+numeric ranges at compile time and builds native command-line apps.
 The Rust tools work independently of the language.
+
+In the [Osage pilot](docs/validation-2.0.md), combined validation time
+fell by **88.13%**, from **9.95 s to 1.18 s**. The figures sum the warm
+medians for two isolated libraries, including compilation. The experiment
+combined a lighter build profile, a resident process and test selection.
 
 ## Run your first contract
 
@@ -95,11 +103,10 @@ $t app build apps/cadence/main.trame .trame/cadence --static
 ```
 
 The last argument sets the minimum percentage of time saved. On the
-[recorded Osage data](docs/editions-osage-2.0.csv), the sum of median
-validation times after edits fell by **88.13%** across two libraries.
-Geometry saved 19.78% and audio saved 91.58%. These are warm, two-library
-measurements from the 2.0 pilot. Cadence reads the samples on disk.
-See the [method, raw data and limits](docs/validation-2.0.md) to reproduce them.
+[recorded Osage data](docs/editions-osage-2.0.csv), geometry saved
+19.78% and audio saved 91.58%. Cadence computes the aggregate result
+from the samples on disk. See the [method, raw data and limits](docs/validation-2.0.md)
+to reproduce the measurements.
 
 ## Choose a guide
 
