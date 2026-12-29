@@ -2,7 +2,7 @@
 
 [Project site](https://smichea.github.io/trame/) · [Five-test demo](https://smichea.github.io/trame/docs/parcel/) · [Preview image](https://smichea.github.io/trame/social.png) · [Release notes](https://github.com/smichea/trame/releases/tag/v2.1.0)
 
-## LinkedIn
+## Project announcement
 
 A one-character change in a Rust shipping rule can break checkout in another package. Which tests would you run?
 
