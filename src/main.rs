@@ -52,7 +52,7 @@ const HELP: &str = concat!("Trame ",env!("CARGO_PKG_VERSION"),"
   trame debug SOURCE FUNCTION [VALUES ...]   Step, break, continue, restart
   trame hotspots SOURCE FUNCTION RUNS [VALUES ...]    Timed interpreter steps
   trame context SOURCE [NAME]              Compact dependency and impact JSON
-  trame propose SOURCE EDIT.json           Review a verified graph edit
+  trame propose SOURCE EDIT.json           Review an entry edit against its imports
   trame apply SOURCE EDIT.json DIGEST      Apply a reviewed candidate
   trame mcp SOURCE                         Read-only tools over stdio
   trame lsp                               Language server over stdin and stdout
@@ -266,10 +266,7 @@ fn cli() -> Result<()> {
         ),
         ("context", [file, rest @ ..]) if rest.len() <= 1 => println!(
             "{}",
-            trame::assistant::context(
-                &trame::sources::read(Path::new(file))?,
-                rest.first().map(String::as_str)
-            )?
+            trame::assistant::file_context(Path::new(file), rest.first().map(String::as_str))?
         ),
         ("propose", [file, edit]) => println!(
             "{}",
@@ -292,12 +289,26 @@ fn cli() -> Result<()> {
                 )?)?
             );
         }
+        ("run", [file, name, values @ ..])
+            if name == "main"
+                && trame::proposal::blocks(&trame::sources::read(Path::new(file))?) =>
+        {
+            trame::application::Application::compile(&trame::sources::read(Path::new(file))?)?
+                .run(values)?;
+        }
         ("run", [file, name, values @ ..]) => {
             let allow = values.last().is_some_and(|s| s == "--allow-env");
             println!(
                 "{}",
                 module(file)?.run(name, &values[..values.len() - usize::from(allow)], allow)?
             );
+        }
+        ("check" | "verify", [file])
+            if trame::proposal::blocks(&trame::sources::read(Path::new(file))?) =>
+        {
+            let a =
+                trame::application::Application::compile(&trame::sources::read(Path::new(file))?)?;
+            println!("{}", serde_json::json!({"static":a.summary()}));
         }
         ("verify" | "mutate", [file, rest @ ..]) if rest.len() <= 1 => {
             let (summary, replay) = module(file)?.verify(cmd == "mutate")?;

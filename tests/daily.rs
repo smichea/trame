@@ -17,7 +17,13 @@ fn daily_checks_every_package_and_rejects_stale_generated_rust() {
         )
         .unwrap();
         let code = "type Count = finite(0) unit frame\ntype Rate = finite(1) unit frame_per_second\ntype Time = finite(0) unit second\nfn seconds(x:Count,y:Rate)->Time=x/y\ncase seconds(2,2)=1";
-        fs::write(pkg.join("time.trame"), code).unwrap();
+        let (first, rest) = code.split_once('\n').unwrap();
+        fs::write(pkg.join("types.trame"), first).unwrap();
+        fs::write(
+            pkg.join("time.trame"),
+            format!("use \"types.trame\"\n{rest}"),
+        )
+        .unwrap();
         fs::write(
             pkg.join("src/lib.rs"),
             trame::language::compile(code).unwrap(),
@@ -43,6 +49,11 @@ fn daily_checks_every_package_and_rejects_stale_generated_rust() {
     );
     let r = trame::impact::daily(p, "check").unwrap();
     assert_eq!(r["packages"].as_object().unwrap().len(), 2);
+    let types = p.join("a/types.trame");
+    let original = fs::read_to_string(&types).unwrap();
+    fs::write(&types, original.replace("unit frame", "unit metre")).unwrap();
+    assert!(trame::impact::daily(p, "check").is_err());
+    fs::write(&types, original).unwrap();
     fs::write(p.join("b/src/lib.rs"), "").unwrap();
     assert!(trame::impact::daily(p, "check").is_err());
 }

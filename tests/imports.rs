@@ -50,3 +50,42 @@ fn rejects_cycles_conflicts_and_outside_imports() {
     fs::write(&file, "use \"b.trame\"\ntype V = finite(0)").unwrap();
     assert!(trame::language::compile(&trame::sources::read(&file).unwrap()).is_err());
 }
+#[test]
+#[ignore = "host linker"]
+fn application_changes_rebuild_only_the_changed_specialization() {
+    let d = tempfile::tempdir().unwrap();
+    let build = |dir: &str, delta: usize| {
+        let p = d.path().join(dir);
+        fs::create_dir_all(&p).unwrap();
+        fs::write(
+            p.join("main.trame"),
+            "use \"lib.trame\"\nfn main(){print(adjust(7));}",
+        )
+        .unwrap();
+        fs::write(
+            p.join("lib.trame"),
+            format!("fn adjust(x:Num)->Num{{x+{delta}}}\nfn spare()->Bool{{false}}"),
+        )
+        .unwrap();
+        let r = Command::new(env!("CARGO_BIN_EXE_trame"))
+            .current_dir(&p)
+            .env("XDG_CACHE_HOME", d.path())
+            .args(["app", "build", "main.trame", "out"])
+            .output()
+            .unwrap();
+        assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+        let run = Command::new(p.join("out")).output().unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&run.stdout).trim(),
+            (7 + delta).to_string()
+        );
+        serde_json::from_slice::<Value>(&r.stdout).unwrap()
+    };
+    assert_eq!(build("a", 1)["compiled"].as_array().unwrap().len(), 2);
+    assert_eq!(build("b", 1)["compiled"], json!([]));
+    let edit = build("a", 2);
+    assert_eq!(edit["compiled"], json!(["adjust[Num]"]));
+    assert_eq!(edit["reused"], json!(["main[]"]));
+    assert_eq!(edit["launcher_compiled"], false);
+    assert_eq!(build("a", 2)["linked"], false);
+}

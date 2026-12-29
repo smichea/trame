@@ -61,7 +61,7 @@ macro_rules! operations {
 operations!(
     Number, Boolean, Unit, Load, Store, Clear, Pop, Group, Field, Index, Set, Push, Len, Neg, Not,
     Add, Sub, Mul, Div, Rem, Eq, Ne, Lt, Le, Gt, Ge, Print, Show, Parse, Trim, Split, Lines, Check,
-    Enter, Leave, Round, Abs, Floor, Sqrt, Read, Write, Args
+    Enter, Leave, Round, Abs, Floor, Sqrt, Read, Write, Args, Fail, Numeric
 );
 #[derive(Default)]
 pub struct Machine {
@@ -245,6 +245,14 @@ impl Machine {
                     .map_err(|e| e.to_string())?;
                 Val::Unit
             }
+            Fail => return Err(self.pop()?.text()?.to_string()),
+            Numeric => Val::Flag(
+                self.pop()?
+                    .text()?
+                    .trim()
+                    .parse::<f64>()
+                    .is_ok_and(f64::is_finite),
+            ),
             Check => {
                 if !self.branch()? {
                     return Err("assertion failed".into());

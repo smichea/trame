@@ -104,6 +104,21 @@ pub fn validate(root: &Path, native: bool) -> Result<Value> {
             sources.insert(root.join(&m.source).canonicalize()?),
             "duplicate module"
         );
+        if crate::proposal::blocks(&text) {
+            ensure!(
+                m.replay.is_none() && m.rust.is_none(),
+                "block applications do not support scalar replay or Rust output"
+            );
+            let app = crate::application::Application::compile(&text)?;
+            if native {
+                let temp = tempfile::tempdir()?;
+                let src = temp.path().join("app.trame");
+                fs::write(&src, &text)?;
+                native::app(&src, &temp.path().join("program"), false)?;
+            }
+            reports.push(json!({"source":m.source,"digest":digest(&text),"application":app.summary(),"native_built":native,"executed":false}));
+            continue;
+        }
         let p = Program::parse(&text).with_context(|| m.source.display().to_string())?;
         let (report, observations) = p
             .verify(false)

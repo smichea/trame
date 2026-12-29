@@ -1,0 +1,35 @@
+use "std:collections"
+use "std:stats"
+use "metrics.trame"
+
+fn help() {
+    print("cadence [entrée.csv|-] [rapport.md|-] [gain_minimum]");
+    print("Une ligne par essai, sans guillemets. Colonnes cas,avant_ms,apres_ms.");
+    print("Le seuil porte sur la somme des médianes par cas. Exemple pour 80 %");
+    print("cadence essais.csv - 80");
+}
+
+fn rows(path: Text) -> Array<Text> {
+    if path == "-" { lines() } else { split(read(path), "\n") }
+}
+
+fn main() {
+    let options = args();
+    if len(options) == 1 && options[0] == "--help" {
+        help();
+    } else {
+        if len(options) > 3 { fail("Trop d’arguments. Utiliser --help."); }
+        let input = if len(options) > 0 { options[0] } else { "-" };
+        let output = if len(options) > 1 { options[1] } else { "-" };
+        let samples = parse_rows(rows(input));
+        let result = compare_samples(samples);
+        let report = render(result);
+        let enforce = len(options) == 3;
+        let threshold = if enforce { number(options[2]) } else { 0 };
+        if threshold > 100 { fail("Un gain ne peut pas dépasser 100 %."); }
+        if output == "-" { print(report); } else { write(output, report + "\n"); }
+        if enforce && result.gain < threshold {
+            fail("Gain inférieur au seuil demandé de " + show(threshold) + " %.");
+        }
+    }
+}

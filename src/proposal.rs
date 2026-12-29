@@ -1,6 +1,6 @@
 //! Model output is a proposal. Preview from immutable input; commit only by
 //! explicit CLI action bound to the reviewed candidate and original digests.
-use crate::{application::Application, digest, language::Program};
+use crate::{application::Application, digest, language::Program, sources::Document};
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -21,7 +21,13 @@ pub struct Proposal {
     code: Option<String>,
 }
 pub fn blocks(s: &str) -> bool {
-    s.lines().any(|l| l.trim_start().starts_with("fn main(")) && s.contains('{')
+    s.contains('{')
+        && s.lines().any(|l| {
+            l.trim()
+                .strip_prefix("fn ")
+                .and_then(|v| v.trim_start().strip_prefix("main"))
+                .is_some_and(|s| s.trim_start().starts_with('('))
+        })
 }
 #[derive(Default)]
 struct Uses(BTreeSet<String>);
@@ -100,15 +106,19 @@ pub fn graph(s: &str, focus: Option<&str>) -> Result<Value> {
     )
 }
 pub fn preview(source: &str, request: Proposal) -> Result<Value> {
+    preview_document(&Document::plain(source), request)
+}
+pub(crate) fn preview_document(document: &Document, request: Proposal) -> Result<Value> {
+    let source = document.source.as_str();
     let Proposal {
         base,
         action,
         name,
         code,
     } = request;
-    ensure!(digest(source) == base, "stale base");
+    ensure!(document.fingerprint(&document.entry) == base, "stale base");
     let app = blocks(source);
-    let mut candidate = source.to_owned();
+    let mut candidate = document.entry.clone();
     let mut generated = vec![];
     match action.as_str() {
         "replace" | "insert" => {
@@ -139,7 +149,8 @@ pub fn preview(source: &str, request: Proposal) -> Result<Value> {
                 ensure!(range.is_none(), "name already exists");
                 candidate.push_str(&format!("\n{code}\n"))
             } else {
-                candidate.replace_range(range.context("unknown name")?, &code)
+                candidate
+                    .replace_range(document.local_range(range.context("unknown name")?)?, &code)
             }
         }
         "cases" => {
@@ -162,16 +173,17 @@ pub fn preview(source: &str, request: Proposal) -> Result<Value> {
         }
         _ => bail!("unknown action"),
     }
+    let expanded = document.resolve_candidate(&candidate)?;
     ensure!(
-        candidate != source && blocks(&candidate) == app,
+        expanded != source && blocks(&expanded) == app,
         "empty or incompatible edit"
     );
     let (checks, impact) = if app {
-        let g = graph(&candidate, Some(&name))?;
+        let g = graph(&expanded, Some(&name))?;
         (g["verified"].clone(), g["impacted"].clone())
     } else {
         let old = Program::parse(source)?;
-        let (next, stats) = Program::update(&candidate, &old)?;
+        let (next, stats) = Program::update(&expanded, &old)?;
         ensure!(
             next.nodes.contains_key(&name),
             "replacement renamed the declaration"
@@ -187,7 +199,7 @@ pub fn preview(source: &str, request: Proposal) -> Result<Value> {
         )
     };
     Ok(
-        json!({"base":base,"digest":digest(&candidate),"candidate":candidate,"impacted":impact,"verified":checks,"generated":generated}),
+        json!({"base":base,"digest":document.fingerprint(&candidate),"candidate":candidate,"impacted":impact,"verified":checks,"generated":generated}),
     )
 }
 pub fn edit(path: &Path, request: &Path, approved: Option<&str>) -> Result<Value> {
@@ -197,16 +209,12 @@ pub fn edit(path: &Path, request: &Path, approved: Option<&str>) -> Result<Value
     );
     let guard = fs::File::open(path)?;
     guard.lock()?;
-    let source = fs::read_to_string(path)?;
-    ensure!(
-        !source.lines().any(|l| l.trim().starts_with("use ")),
-        "edit imported definitions in their own module"
-    );
-    let mut report = preview(&source, serde_json::from_slice(&fs::read(request)?)?)?;
+    let document = Document::load(path)?;
+    let mut report = preview_document(&document, serde_json::from_slice(&fs::read(request)?)?)?;
     if let Some(expected) = approved {
         ensure!(report["digest"] == expected, "candidate was not approved");
         ensure!(
-            !path.is_symlink() && source == fs::read_to_string(path)?,
+            !path.is_symlink() && document.entry == fs::read_to_string(path)?,
             "source changed"
         );
         let data = report["candidate"].as_str().unwrap();
@@ -216,9 +224,10 @@ pub fn edit(path: &Path, request: &Path, approved: Option<&str>) -> Result<Value
         temp.as_file()
             .set_permissions(guard.metadata()?.permissions())?;
         temp.as_file().sync_all()?;
+        let current = Document::load(path)?;
         ensure!(
-            source == fs::read_to_string(path)? && !path.is_symlink(),
-            "source changed"
+            !path.is_symlink() && current.fingerprint(&current.entry) == report["base"],
+            "source or dependency changed"
         );
         temp.persist(path)?;
         report["applied"] = json!(true);

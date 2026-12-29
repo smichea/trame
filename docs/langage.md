@@ -1,9 +1,15 @@
-# Le langage Trame 1.0
+# Les contrats numériques de Trame 2.0
 
-Le compilateur traduit des contrats en Rust ou en fonctions natives
-pures via LLVM. Chaque déclaration tient
-sur une ligne. Le caractère `#` ouvre un commentaire. Les références ne peuvent
-viser que des déclarations antérieures. Le compilateur refuse les références
+Cette page décrit les contrats scalaires. Les
+[applications à blocs](guide-2.0.md#15-programmes-à-blocs) disposent d’une
+syntaxe distincte pour les tableaux, les structures et les génériques.
+Un même programme utilise une seule des deux syntaxes.
+
+Le compilateur traduit les contrats en Rust ou produit des objets natifs
+pour les fonctions pures grâce à Cranelift. L’export LLVM reste disponible
+avec `emit`. Chaque déclaration tient sur une ligne. Le caractère `#`
+ouvre un commentaire. Les références ne peuvent viser que des déclarations
+antérieures. Le compilateur refuse les références
 inconnues, les noms en double et les expressions qu'il ne peut pas justifier.
 
 ```text
@@ -52,11 +58,24 @@ case guarded(12, 0) = none
 Les bornes de `finite(m, M)` sont inclusives, finies et ordonnées.
 `unit pixel` étiquette les grandeurs. Une somme ou une différence exige
 des unités compatibles. On peut déclarer une plage de sortie différente
-dans la même unité. Pour un produit ou une division, l’opérande de droite
-doit être sans unité. La sortie conserve l’unité de gauche. En l’absence
+dans la même unité. Pour un produit ou une division ordinaire, l’opérande
+de droite doit être sans unité. La sortie conserve l’unité de gauche. En l’absence
 d’unité, le résultat garde le type nominal de gauche et les deux opérandes
 d’une addition ou d’une soustraction doivent avoir le même type.
 Il n’y a aucune conversion d’unités implicite.
+
+La division par un taux suit une règle supplémentaire. Si les unités
+d’entrée sont `N` et `N_per_D`, le résultat peut être déclaré dans
+l’unité `D`. Ni `N` ni `D` ne peuvent eux-mêmes contenir `_per_`.
+Dans [la bibliothèque standard](../std/units.trame), `elapsed(120, 60)`
+convertit 120 images à 60 images par seconde en 2 secondes. Le minimum
+du taux exclut la division par zéro.
+
+```text
+use "std:units"
+case elapsed(24000, 48000) = 0.5
+reject FrameRate 0
+```
 
 Une fonction peut retourner un paramètre, une constante ou le résultat
 d’un appel à une fonction antérieure. Les types des arguments doivent
@@ -82,8 +101,8 @@ est transmise aux appels.
 `-> _` infère le type de la valeur renvoyée, de la fonction appelée ou
 de l’opérande gauche. Une lecture d’environnement directe exige un type
 explicite. `struct` et `enum` génèrent des types Rust copiables, avec
-champs publics et variantes sans charge utile. Les calculs Trame
-portent encore sur des scalaires. La syntaxe pure exclut les références
+champs publics et variantes sans charge utile. Les contrats de cette forme
+portent sur des scalaires. La syntaxe pure exclut les références
 mutables, les allocations explicites et la récursion. Les règles
 d’emprunt des programmes hôtes restent celles de Rust.
 
@@ -147,18 +166,18 @@ TRAME_PIXELS=4 target/release/trame run examples/settings.trame target --allow-e
 Les types et noms de variables d'environnement commencent par une
 majuscule, les fonctions et paramètres par une minuscule. Les constantes
 emploient des majuscules. Utiliser les lettres ASCII, les chiffres et
-le soulignement. Les types ne sont pas génériques. La récursion, les
+le soulignement. Les types des contrats numériques sont monomorphes. La récursion, les
 expressions imbriquées et les effets arbitraires de bibliothèques Rust
-sont hors du langage.
+sont hors du langage de contrats.
 
 ## Compilation
 
 ```sh
 mkdir -p .trame
-target/debug/trame compile examples/settings.trame > .trame/settings.rs
+target/release/trame compile examples/settings.trame > .trame/settings.rs
 rustc --edition 2024 --test .trame/settings.rs -o .trame/settings-test
 .trame/settings-test
-target/debug/trame check examples/settings.trame .trame/settings.rs
+target/release/trame check examples/settings.trame .trame/settings.rs
 ```
 
 Pour actualiser le module d'Osage depuis Trame, générer un fichier
@@ -166,9 +185,9 @@ temporaire puis le déplacer uniquement si la traduction réussit.
 
 ```sh
 d=../osage/crates/osage-geometry
-target/debug/trame compile "$d/view.trame" > .trame/contracts.rs &&
+target/release/trame compile "$d/view.trame" > .trame/contracts.rs &&
   mv .trame/contracts.rs "$d/src/contracts.rs"
-target/debug/trame check "$d/view.trame" "$d/src/contracts.rs"
+target/release/trame check "$d/view.trame" "$d/src/contracts.rs"
 ```
 
 `check` peut aussi valider la source seule. Comparer les deux fichiers

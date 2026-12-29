@@ -17,7 +17,7 @@ CASES = {
 }
 
 
-def compare(cli, root, package, snapshot, count, local=False):
+def compare(cli, root, package, snapshot, count, local=False, rounds=1):
     name, before, valid, broken = CASES[package]
     path = root / "crates" / package / "src" / name
     original = path.read_text()
@@ -68,8 +68,11 @@ def compare(cli, root, package, snapshot, count, local=False):
             else:
                 variants.extend(['out.extend(b"RIFF".iter().copied());',
                                  'out.extend([82u8, 73, 70, 70]);'])
-            for mode, i in [("quick",1),("cargo",2),("cargo",0),
-                            ("quick",2),("quick",0),("cargo",1)]:
+            sequence = [("quick", 1), ("cargo", 2), ("cargo", 0),
+                        ("quick", 2), ("quick", 0), ("cargo", 1)]
+            for step in range(rounds * len(sequence)):
+                mode, index = sequence[step % len(sequence)]
+                i = (index + step // len(sequence)) % len(variants)
                 path.write_text(original.replace(before, variants[i]))
                 start = time.perf_counter_ns()
                 if mode == "quick":
@@ -100,7 +103,28 @@ def main():
     parser.add_argument("--samples", type=int, default=5)
     parser.add_argument("--package", choices=CASES)
     parser.add_argument("--local",action="store_true",help="measure the local profile and qualify against Cargo")
+    parser.add_argument("--rounds", type=int, default=1, help="cycles of three equivalent body edits per strategy")
+    parser.add_argument("--osage-profiles", action="store_true",
+                        help="copy the package optimisation levels from Osage instead of the 1.0 benchmark settings")
     args = parser.parse_args()
+    levels = {}
+    if args.osage_profiles:
+        import tomllib
+        with (args.osage / "Cargo.toml").open("rb") as f:
+            profiles = tomllib.load(f).get("profile", {})
+        # These fixtures have no external dependencies. Cargo's "*" override
+        # only applies to dependencies outside the workspace.
+        for package in CASES:
+            level = 0
+            for profile in ("dev", "test"):
+                options = profiles.get(profile, {})
+                level = options.get("package", {}).get(package, {}).get(
+                    "opt-level", options.get("opt-level", level))
+            if level not in (0, 1, 2, 3, "s", "z"):
+                parser.error(f"unexpected optimisation level for {package}")
+            levels[package] = level
+    if args.rounds < 1:
+        parser.error("need at least one edit cycle")
     if args.samples < 1:
         parser.error("need at least one sample")
     for package in ([args.package] if args.package else CASES):
@@ -111,15 +135,19 @@ def main():
                             ignore=shutil.ignore_patterns("target",".git",".trame"))
             if any(p.is_symlink() for p in (root/member).rglob("*")):
                 raise RuntimeError("unexpected symlink")
+            level = levels.get(package, 2)
             (root/"Cargo.toml").write_text(
                 '[workspace]\nresolver="3"\nmembers=["crates/*"]\n[workspace.package]\n'
                 'version="0.1.0"\nedition="2024"\nrust-version="1.90"\n'
-                'repository="https://github.com/smichea/osage"\n[profile.test]\nopt-level=2\n')
+                'repository="https://github.com/smichea/osage"\n[profile.test]\n'
+                f'opt-level={json.dumps(level)}\n')
             subprocess.run(["cargo","generate-lockfile","--offline"],cwd=root,check=True)
             snapshot = root/"record.json"
             cli = args.trame.resolve()
             subprocess.run([cli,"record",root,package,snapshot],check=True)
-            print(json.dumps(compare(cli,root,package,snapshot,args.samples,args.local)),flush=True)
+            result = compare(cli,root,package,snapshot,args.samples,args.local,args.rounds)
+            result["cargo_opt_level"] = level
+            print(json.dumps(result), flush=True)
 
 
 if __name__ == "__main__":

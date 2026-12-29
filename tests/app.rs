@@ -36,6 +36,76 @@ fn rejects_bad_types_and_traps_bad_values() {
         assert!(Application::compile(&src).unwrap().run(&[]).is_err());
     }
 }
+#[test]
+fn type_checks_unused_records_and_generic_signatures() {
+    for decl in [
+        "struct Bad { value: Missing }",
+        "struct Bad { value: Array<Array<Unknown>> }",
+        "struct Bad { value: Num<> }",
+        "struct Bad<T> { value: T<Num> }",
+        "struct Bad<T> { value: Array<Num> }",
+        "struct Bad<T:> { value: T }",
+        "struct Bad<T> { value: T } struct Other { b: Bad }",
+        "fn bad<T>(x: T, x: T) -> T { x }",
+        "fn bad<T>(x: T, y: Missing) -> T { x }",
+        "fn bad<T>(x: T) -> Array<Num, Text> { [0] }",
+        "fn bad<T>(x: T) -> Missing { x }",
+        "fn bad<T, U>(x: T) -> U { x }",
+        "fn bad<T>(mut x: T) -> T { x }",
+    ] {
+        assert!(
+            Application::compile(&format!("{decl}\nfn main() {{}}")).is_err(),
+            "{decl}"
+        );
+    }
+}
+
+#[test]
+fn long_forward_references_have_finite_layout() {
+    let mut source = String::new();
+    for i in 0..512 {
+        source.push_str(&format!("struct S{i} {{ x: S{} }}\n", i + 1));
+    }
+    source.push_str("struct S512 { x: Num } fn main() {}");
+    Application::compile(&source).unwrap();
+}
+
+#[test]
+fn detects_value_cycles_through_generic_fields_and_allows_array_indirection() {
+    for decl in [
+        "struct Bad { value: Bad }",
+        "struct A { b: B } struct B { a: A }",
+        "struct Cell<T> { value: T } struct Bad { nested: Cell<Cell<Bad>> }",
+        "struct Bad<T> { inner: Bad<Array<T>> }",
+    ] {
+        let err = Application::compile(&format!("{decl}\nfn main() {{}}"))
+            .err()
+            .unwrap();
+        assert!(
+            format!("{err:#}").contains("recursive record by value"),
+            "{err:#}"
+        );
+    }
+    Application::compile(
+        r#"
+        struct Node { value: Num, children: Children<Node> }
+        struct Children<T> { items: Array<T> }
+        struct Cell<T> { value: T }
+        fn extract<T>(x: Cell<Cell<T>>) -> T { x.value.value }
+        fn main() {
+            let none: Array<Node> = [];
+            let leaf = Node { value: 7, children: Children { items: none } };
+            let root = Node { value: 8, children: Children { items: [leaf] } };
+            let pair: Cell<Cell<Node>> = Cell { value: Cell { value: root } };
+            check(extract(pair).children.items[0].value == 7);
+        }
+    "#,
+    )
+    .unwrap()
+    .run(&[])
+    .unwrap();
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 #[ignore = "host linker"]

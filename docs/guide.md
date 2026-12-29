@@ -1,5 +1,9 @@
 # Utiliser Trame 1.0
 
+> Archive de la version 1.0. Pour les commandes actuelles, voir le
+> [guide de Trame 2.0](guide-2.0.md). La version 2.0 intègre Cranelift,
+> réutilise les ressources GPU et propose quatre outils MCP.
+
 Trame s’adresse aux petites bibliothèques de calcul numérique et aux projets
 Rust dont les tests prennent du temps. Le périmètre stabilisé est Linux
 x86-64, la CLI, les fichiers de projet version 1 et les exemples du dépôt.

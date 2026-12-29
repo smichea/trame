@@ -12,19 +12,84 @@ struct Document {
     text: String,
     program: Program,
     valid: bool,
+    // Source resolution prepends dependencies and removes the entry's use
+    // directives. Map resolved contract rows back to open document rows.
+    entry_rows: BTreeMap<usize, usize>,
+    blocks: BTreeMap<String, (usize, usize, String, usize)>,
 }
 fn range(line: usize, start: usize, end: usize) -> Value {
     json!({"start":{"line":line,"character":start},"end":{"line":line,"character":end}})
 }
 
 impl Document {
-    fn change(&mut self, source: &str) -> Vec<Value> {
+    fn change(&mut self, source: &str, uri: &str) -> Vec<Value> {
         self.text = source.to_owned();
         self.valid = false;
-        match Program::update(source, &self.program).and_then(|(p, stats)| {
-            p.check_cases()?;
-            Ok((p, stats))
-        }) {
+        self.blocks.clear();
+        let resolved = if source.lines().any(|l| l.trim_start().starts_with("use ")) {
+            uri.strip_prefix("file://")
+                .context("save file before resolving imports")
+                .and_then(|path| {
+                    crate::sources::Sources::unsaved(
+                        std::path::Path::new(&path.replace("%20", " ")),
+                        source,
+                    )
+                })
+        } else {
+            Ok(source.to_string())
+        };
+        if let Ok(ref text) = resolved
+            && crate::proposal::blocks(text)
+        {
+            if let Err(e) = crate::application::Application::compile(text) {
+                return vec![
+                    json!({"severity":1,"source":"trame","message":format!("{e:#}"),"range":range(0,0,1)}),
+                ];
+            }
+            for (line, row) in source.lines().enumerate() {
+                if let Some((kind, rest)) = row.trim().split_once(char::is_whitespace)
+                    && matches!(kind, "fn" | "struct")
+                {
+                    let name = rest
+                        .trim()
+                        .split(|c: char| !c.is_alphanumeric() && c != '_')
+                        .next()
+                        .unwrap_or("");
+                    if !name.is_empty() {
+                        let start = row[..row.len() - rest.trim_start().len()]
+                            .encode_utf16()
+                            .count();
+                        self.blocks.insert(
+                            name.to_string(),
+                            (
+                                line,
+                                start,
+                                row.to_string(),
+                                if kind == "fn" { 12 } else { 23 },
+                            ),
+                        );
+                    }
+                }
+            }
+            self.valid = true;
+            return vec![];
+        }
+        self.entry_rows.clear();
+        if let Ok(ref text) = resolved {
+            let rows = source
+                .lines()
+                .enumerate()
+                .filter_map(|(i, line)| (!line.trim().starts_with("use ")).then_some(i))
+                .collect::<Vec<_>>();
+            let first = text.lines().count().saturating_sub(rows.len());
+            self.entry_rows.extend((first..).zip(rows));
+        }
+        match resolved
+            .and_then(|text| Program::update(&text, &self.program))
+            .and_then(|(p, stats)| {
+                p.check_cases()?;
+                Ok((p, stats))
+            }) {
             Ok((next, _)) => {
                 self.program = next;
                 self.valid = true;
@@ -38,6 +103,7 @@ impl Document {
                     .and_then(|(n, _)| n.parse::<usize>().ok())
                     .unwrap_or(1)
                     .saturating_sub(1);
+                let line = self.entry_rows.get(&line).copied().unwrap_or_default();
                 let width = source
                     .lines()
                     .nth(line)
@@ -73,8 +139,8 @@ impl Document {
         }
         None
     }
-    fn definition(&self, name: &str) -> Value {
-        let row = self.program.nodes[name].line - 1;
+    fn definition(&self, name: &str) -> Option<Value> {
+        let row = *self.entry_rows.get(&(self.program.nodes[name].line - 1))?;
         let line = self.text.lines().nth(row).unwrap_or_default();
         let start = line
             .trim_start()
@@ -84,11 +150,39 @@ impl Document {
                 line[..line.len() - rest.len()].encode_utf16().count()
             })
             .unwrap_or(0);
-        range(row, start, start + name.len())
+        Some(range(row, start, start + name.encode_utf16().count()))
     }
     fn query(&self, method: &str, uri: &str, params: &Value) -> Value {
         if !self.valid {
             return Value::Null;
+        }
+        if !self.blocks.is_empty() {
+            let mut list = vec![];
+            for (name, (line, col, signature, kind)) in &self.blocks {
+                let pos = range(*line, *col, *col + name.encode_utf16().count());
+                match method {
+                    "textDocument/completion" => {
+                        list.push(json!({"label":name,"detail":signature}))
+                    }
+                    "textDocument/documentSymbol" => {
+                        list.push(json!({"name":name,"kind":kind,"range":pos,"selectionRange":pos}))
+                    }
+                    _ if self.lookup(&params["position"]) == Some(name.as_str()) => {
+                        return if method == "textDocument/definition" {
+                            json!({"uri":uri,"range":pos})
+                        } else {
+                            json!({"contents":{"kind":"plaintext","value":signature}})
+                        };
+                    }
+                    _ => {}
+                }
+            }
+            return if method == "textDocument/completion" || method == "textDocument/documentSymbol"
+            {
+                Value::Array(list)
+            } else {
+                Value::Null
+            };
         }
         if method == "textDocument/documentSymbol" || method == "textDocument/completion" {
             let mut list = vec![];
@@ -104,8 +198,7 @@ impl Document {
                 };
                 if method == "textDocument/completion" {
                     list.push(json!({"label":name,"detail":node.source}));
-                } else {
-                    let span = self.definition(name);
+                } else if let Some(span) = self.definition(name) {
                     list.push(json!({"name":name,"kind":kind,"range":span,"selectionRange":span}));
                 }
             }
@@ -119,7 +212,9 @@ impl Document {
         };
         match method {
             "textDocument/hover" => json!({"contents":{"kind":"plaintext","value":node.source}}),
-            "textDocument/definition" => json!({"uri":uri,"range":self.definition(name)}),
+            "textDocument/definition" => self
+                .definition(name)
+                .map_or(Value::Null, |span| json!({"uri":uri,"range":span})),
             _ => Value::Null,
         }
     }
@@ -193,7 +288,7 @@ pub fn serve() -> Result<()> {
                     let Some(source) = text.as_str() else {
                         continue;
                     };
-                    docs.entry(uri.to_owned()).or_default().change(source)
+                    docs.entry(uri.to_owned()).or_default().change(source, uri)
                 };
                 let mut params = json!({"uri":uri,"diagnostics":diagnostics});
                 if let Some(version) = doc.get("version") {

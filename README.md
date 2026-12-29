@@ -1,19 +1,49 @@
 # Trame
 
-Trame 1.0 associe un compilateur de fonctions numériques à un outil de
-non-régression pour les projets Rust. On peut exécuter un contrat sans
-compilateur Rust installé sur la machine cible, générer un module Rust,
-suivre une modification dans un graphe et vérifier le choix des tests
-par comparaison avec une suite complète.
+Trame 2.0 permet d’écrire des applications en ligne de commande, de compiler
+des calculs avec des contrats vérifiés et de choisir les tests Rust à
+relancer après une modification.
 
-## Premier projet
+## Essayer une application
 
-Sous Linux, avec Rust stable et Cargo, depuis la racine du dépôt.
+Depuis la racine du dépôt sous Linux x86-64, avec Rust stable et Cargo,
+exécuter [Cadence](apps/cadence/main.trame). Cette application écrite en
+Trame lit un CSV, calcule les médianes de chaque cas et produit un rapport
+Markdown. Le dernier argument fixe le gain minimal attendu en pourcentage.
 
 ```sh
 cargo build --locked --release
 t=target/release/trame
 $t doctor
+$t app run apps/cadence/main.trame docs/editions-2.0.csv - 80
+```
+
+Sur les [mesures fournies](docs/editions-2.0.csv), la somme des médianes
+de validation après édition passe de **10,47 s à 1,26 s**, soit **87,97 %**
+de temps gagné. Le gain atteint 67,95 % en géométrie et 90,48 % en audio.
+Une [deuxième campagne](docs/editions-osage-2.0.csv) reprend les niveaux
+d’optimisation d’Osage et mesure 88,13 % de gain global, avec 19,78 % en
+géométrie et 91,58 % en audio. Cadence relit les résultats existants.
+Le [protocole de validation](docs/validation-2.0.md) explique comment
+reproduire ces mesures et ce qui entre dans le chronométrage.
+
+Pour créer un exécutable autonome avec le backend Cranelift intégré,
+installer les outils de liaison de l’hôte (`gcc`, `ld` et les bibliothèques
+C statiques). La compilation du programme Trame se fait sans Clang.
+
+```sh
+mkdir -p .trame
+target/release/trame app build apps/cadence/main.trame .trame/cadence --static
+.trame/cadence apps/cadence/sample.csv - 80
+```
+
+Le [guide pratique de Trame 2.0](docs/guide-2.0.md) présente la syntaxe,
+les modules et le travail quotidien sur un projet Rust.
+
+## Créer un premier contrat numérique
+
+```sh
+t=target/release/trame
 $t init .trame-demo
 $t validate .trame-demo
 f=.trame-demo/main.trame
@@ -36,20 +66,19 @@ On peut aussi lancer directement `$t verify examples/geometry.trame`.
 
 | Besoin | Point de départ |
 | --- | --- |
-| Installer Trame et configurer un projet | [Guide de la version 1.0](docs/guide.md) |
-| Déboguer, profiler et interroger le serveur MCP | [Éditeur et outils IA](docs/guide.md#08-éditeur-débogueur-profilage-et-ia) |
+| Compiler une application, partager des objets et appeler du code depuis Rust ou C | [Guide de la version 2.0](docs/guide-2.0.md) |
+| Comprendre le graphe et vérifier une proposition de code | [Éditeur et outils IA](docs/guide-2.0.md#17-édition-et-assistance-par-ia) |
 | Décrire une unité, un intervalle, une précondition ou un effet | [Langage et exemples](docs/langage.md) |
 | Développer en continu, configurer un éditeur ou interroger le graphe | [Environnement](docs/environnement.md) |
 | Comparer les tests proposés à tous les tests unitaires actifs | [Sélection vérifiée](#sélection-vérifiée) |
 | Choisir une variante CPU, générer LLVM ou tester le GPU | [Calcul numérique](docs/environnement.md#calcul-numérique) |
-| Reproduire les campagnes de validation | [Mesures 1.0](docs/validation-1.0.md) et [référence 0.2](docs/validation.md) |
+| Reproduire les campagnes de validation | [Mesures 2.0](docs/validation-2.0.md), [mesures 1.0](docs/validation-1.0.md) et [référence 0.2](docs/validation.md) |
 
 ## Développer et livrer un programme
 
-Avec Clang et les bibliothèques de liaison de l’hôte, les commandes
-suivantes vérifient les trois modules d’exemple puis construisent une
-application native. Pour la liaison statique, ajouter l’option
-`--static` à la commande `native`.
+Les commandes suivantes vérifient les trois modules numériques du
+manifeste d’exemple puis construisent un programme natif. Pour la liaison
+statique, ajouter l’option `--static` à la commande `native`.
 
 ```sh
 t=target/release/trame
@@ -64,12 +93,17 @@ $t edit examples/budget.trame
 Le premier budget laisse 7 700 triangles. Le deuxième dépasse le plafond,
 le programme renvoie `none`. Dans Neovim, lancer
 `:TrameDebug frame 12000 4300` puis F11 pour entrer dans le calcul.
-Le [guide](docs/guide.md) décrit le service de tests Rust, la compilation
+Le [guide](docs/guide-2.0.md) décrit le service de tests Rust, la compilation
 incrémentale, les variantes CPU et GPU, le débogueur et les outils MCP.
 
 ## Intégration Rust avec Osage
 
-Le pilote nécessite une copie d’[Osage](https://github.com/smichea/osage)
+Avec un workspace configuré pour Trame, la commande
+`target/release/trame daily ../osage check` vérifie les contrats de
+géométrie et de durée audio, ainsi que leur traduction Rust.
+Voir le [cycle de travail avec Osage](docs/guide-2.0.md#11-contrats-quotidiens-dans-osage).
+
+Le pilote de géométrie nécessite une copie d’[Osage](https://github.com/smichea/osage)
 qui contient `crates/osage-geometry/view.trame` et le Rust généré associé.
 Ce paquet local peut manquer dans une copie publique d’Osage.
 Les exemples Trame sont autonomes. Pour essayer la sélection sur
@@ -108,9 +142,13 @@ des changements équivalents. Le seuil de régression de la médiane se règle
 avec `--max-regression`, en pourcentage de la première mesure du dossier.
 
 Le second pilote demande aussi le paquet `osage-sound-analysis`.
-Il mesure des exécutions répétées puis trois éditions équivalentes par
-stratégie, compilation comprise. Les deux pilotes travaillent sur des
-copies pour les modifications fautives.
+Par défaut, il mesure des exécutions répétées puis trois éditions
+équivalentes par stratégie, compilation comprise. Les options
+`--local --rounds 3` activent le profil local et portent le nombre
+d’éditions à neuf par stratégie. Avec Python 3.11 ou plus récent, ajouter
+`--osage-profiles` pour reprendre les niveaux d’optimisation d’Osage.
+Les deux pilotes travaillent sur des copies pour les modifications
+fautives.
 
 ## Les trois composantes
 
@@ -118,7 +156,7 @@ copies pour les modifications fautives.
 | --- | --- | --- |
 | Méthode | Le paquet `osage-geometry` compile avec la seule bibliothèque standard. L'interface de `osage-procedural` réexporte les mêmes types. | Dans Osage, `cargo test --frozen -p osage-geometry --lib` |
 | Outillage | Graphe JSON, sélection expliquée, couverture par test, historique et comparaison de temps | `trame graph`, `plan`, `test`, `cover`, `focus`, `bench`, `compare` |
-| Langage | Types numériques raffinés, constantes vérifiées, division sous contraintes et effet de lecture de l'environnement | `trame check`, `trame compile` et [référence du langage](docs/langage.md) |
+| Langage | Contrats numériques vérifiés, programmes à blocs, génériques, tableaux et structures | `trame check`, `trame compile`, `trame app` et [référence du langage](docs/langage.md) |
 
 ## Choisir les tests
 
@@ -243,7 +281,8 @@ cargo clippy --frozen --all-targets --all-features -- -D warnings
 cargo test --frozen -- --include-ignored --test-threads=1
 ```
 
-La dernière commande inclut les tests qui requièrent Clang et les
-outils LLVM compatibles avec Rust. Les commandes de test,
+La dernière commande inclut notamment les essais de liaison C et Rust,
+de production d’exécutables statiques et de couverture LLVM. L’essai
+d’export LLVM peut invoquer Clang séparément. Les commandes de test,
 de couverture et de mesure exécutent du code local. Utiliser uniquement des
 projets et des programmes de confiance. Voir [le bilan du pilote](docs/osage.md).

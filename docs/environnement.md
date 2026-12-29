@@ -3,13 +3,15 @@
 Les exemples utilisent `t=target/release/trame` et
 `f=examples/geometry.trame`. `trame --help` liste les commandes et
 `cargo install --locked --path .` installe l’exécutable dans le
-répertoire Cargo de l’utilisateur.
+répertoire Cargo de l’utilisateur. Le [guide pratique](guide-2.0.md)
+présente les applications à blocs, l’éditeur intégré, les outils MCP,
+la sélection des tests et l’utilisation de paquets.
 
 ## Compilation incrémentale
 
-`build SOURCE ...` compile jusqu’à huit fichiers indépendants en parallèle,
-dans la limite des processeurs disponibles. Chaque source forme un module
-autonome. La sortie se trouve à côté de la source, sous
+`build SOURCE ...` compile jusqu’à huit entrées numériques en parallèle,
+dans la limite des processeurs disponibles. Chaque entrée inclut ses
+imports. La sortie se trouve à côté de l’entrée, sous
 `.trame/NOM_DU_FICHIER/module.rs`. Le cache local sous
 `$XDG_CACHE_HOME/trame` ou `$HOME/.cache/trame` est privé à l’utilisateur
 et peut être supprimé. Ne pas partager ce cache avec des tiers.
@@ -26,9 +28,18 @@ supplémentaires. Une révision du compilateur ou une somme de contrôle
 invalide provoque un recalcul. `check` et `compile` relisent toujours
 la source sans cache.
 
+Les commandes `native` et `app build` partagent en outre des
+[objets entre projets](guide-2.0.md#13-modules-et-objets-partagés).
+Le cache distingue le code de chaque fonction ou spécialisation, la
+cible et la révision du générateur. Le compilateur vérifie l’empreinte
+de chaque objet avant réutilisation. La commande `modules SOURCE` affiche
+le graphe de fichiers.
+
 ## Service résident
 
-Lancer `trame serve` avec une requête JSON par ligne sur l’entrée standard.
+Pour les contrats numériques, lancer `trame serve` avec une requête JSON
+par ligne sur l’entrée standard. Pour les tests de bibliothèques Rust,
+utiliser [`test-server`](guide-2.0.md#12-sélection-des-tests-après-édition).
 Chaque réponse rend le même `id`, la `generation` active, puis `result`
 ou `error`. Exemple de conversation complète dans un shell.
 
@@ -57,7 +68,11 @@ sur les flux standard. Il accepte la synchronisation intégrale, calcule
 les positions en UTF-16 et publie le premier diagnostic de compilation.
 Il propose les symboles globaux du fichier, le survol, les définitions
 et la complétion sur un document valide. Les noms locaux et les références
-entre fichiers restent hors du champ de la navigation.
+entre fichiers restent hors du champ de la navigation. Pour un point
+d’entrée enregistré, le serveur combine le texte en cours d’édition et
+les fichiers importés présents sur disque. Un diagnostic de programme à
+blocs peut être rattaché à la première ligne du document. La commande
+`trame edit apps/cadence/main.trame` ouvre cet exemple dans Neovim.
 
 Exemple pour Neovim avec `trame` dans le `PATH`.
 
@@ -74,8 +89,10 @@ vim.api.nvim_create_autocmd("FileType", {
 ## Graphe interactif
 
 `report SOURCE [HISTORIQUE.jsonl]` produit du HTML autonome sur la sortie
-standard. La source peut être un module Trame, la racine d’un workspace,
-un graphe Cargo sauvegardé, un index Rust ou un instantané de `record`.
+standard. La source peut être un contrat ou une application Trame, la
+racine d’un workspace, un graphe Cargo sauvegardé, un index Rust ou un
+instantané de `record`. Dans le cas d’imports, les lignes des déclarations
+se rapportent au texte résolu.
 Sélectionner un nom pour afficher ses dépendances directes, son impact
 transitif et, si disponibles, ses tests observés. Le filtre accepte aussi
 un chemin. L’historique de `bench` ajoute les médianes, le p95, la référence
@@ -84,6 +101,11 @@ Il exclut les arguments de commande du journal et ne charge aucune
 ressource extérieure.
 
 ## Calcul numérique
+
+La voie native de Trame utilise
+[Cranelift et l’éditeur de liens du système](guide-2.0.md#16-exécutables-natifs).
+La commande Clang ci-dessous sert uniquement à essayer l’export LLVM.
+Les autres étapes fonctionnent sans elle.
 
 ```sh
 t=target/release/trame
@@ -106,8 +128,8 @@ les structures, les énumérations et les lectures d’environnement.
 
 Les lots acceptent une fonction totale de deux paramètres, avec un unique
 opérateur arithmétique dans l’ordre des arguments. `batch` lit un tableau
-JSON de paires et conserve l’ordre. Le noyau CPU travaille en colonnes
-`f64`. Le mode `parallel` découpe les sorties en tranches disjointes.
+JSON de paires et conserve l’ordre. Les modes CPU classiques travaillent
+en colonnes `f64`. Le mode `parallel` découpe les sorties en tranches disjointes.
 Le mode `avx` exige x86-64 et la détection d’AVX à l’exécution.
 `auto` mesure neuf répétitions après chauffe, alterne les variantes
 et exige l’identité bit à bit avec la référence Rust avant de choisir la
@@ -116,19 +138,27 @@ la lecture, la conversion des tableaux et le contrôle des résultats.
 Utiliser directement le mode retenu pour les lots suivants afin
 d’éviter une nouvelle calibration.
 
+Avec `adaptive` ou `adaptive-f32`, la comparaison inclut également
+le traitement direct des paires et la conversion par blocs de 512 paires,
+sur un ou plusieurs fils. La préparation des tableaux et le contrôle
+des résultats entrent alors dans les mesures. Le choix reste disponible
+dans le cache. Un appel à `profile` le renouvelle.
+
 ### GPU facultatif
 
 ```sh
 cargo build --locked --release --features gpu
 target/release/trame profile examples/geometry.trame retained 262147 gpu
 echo '[[12,4],[12,3]]' | target/release/trame batch examples/geometry.trame retained gpu
+printf '%s\n' '[[12,4],[12,3]]' '[[8,2],[9,3]]' |
+  target/release/trame stream examples/geometry.trame retained gpu
 ```
 
 Le backend Vulkan via wgpu exécute le même [WGSL](https://www.w3.org/TR/WGSL/)
 que `emit`. Le tampon d’entrée est un tableau de paires `vec2<f32>` au
 groupe 0, liaison 0. Les résultats occupent la liaison 1. L’hôte doit
-valider les domaines. Le [guide](guide.md) détaille les politiques
-adaptatives qui intègrent le GPU. Le mode historique `auto` se limite au CPU.
+valider les domaines. Le [guide](guide-2.0.md#14-choix-cpu-et-gpu)
+détaille les politiques adaptatives qui intègrent le GPU. Le mode historique `auto` se limite au CPU.
 
 La voie GPU refuse les débordements, les valeurs sous-normales, les
 conversions en zéro d’entrées non nulles et les sorties hors contrat. Chaque ligne est comparée à sa référence originale en
@@ -137,3 +167,6 @@ numérique exigée si la référence vaut zéro. Une soustraction avec forte
 annulation peut ainsi échouer. En mode `gpu`, le temps rapporté couvre l’envoi, l’exécution
 et la relecture. Il exclut la préparation du pipeline et la comparaison.
 Le type d’adaptateur est indiqué pour distinguer un GPU du rendu logiciel.
+Avec `stream`, les deux lots de même taille ci-dessus utilisent le même
+pipeline et les mêmes tampons. Le second rapport indique
+`"gpu_reused": true` et des valeurs recalculées sur les nouvelles paires.

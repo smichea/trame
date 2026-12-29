@@ -197,3 +197,74 @@ fn debugger_exposes_frames_conditions_and_return_values() {
     assert_eq!(timed["result"], "none");
     assert_eq!(timed["functions"].as_array().unwrap().len(), 2);
 }
+
+#[test]
+fn application_diagnostics_resolve_libs_and_never_execute_io() {
+    let path = std::path::Path::new("apps/cadence/main.trame")
+        .canonicalize()
+        .unwrap();
+    let uri = format!("file://{}", path.display());
+    let source = std::fs::read_to_string(path).unwrap();
+    let replies = exchange(
+        "lsp",
+        &[
+            json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"text":source,"version":1}}}),
+            json!({"jsonrpc":"2.0","id":9,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":uri}}}),
+            json!({"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":uri,"version":2},"contentChanges":[{"text":source.replace("compare_samples(samples)","compare_samples(false)")} ]}}),
+        ],
+    );
+    assert_eq!(replies[0]["params"]["diagnostics"], json!([]));
+    assert!(
+        replies[1]["result"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["name"] == "main")
+    );
+    assert_eq!(
+        replies[2]["params"]["diagnostics"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn application_report_traces_imported_functions_without_running_main() {
+    let report = trame::report::render("apps/cadence/main.trame".as_ref(), None).unwrap();
+    for label in ["parse_rows", "compare_samples", "median", "sorted", "main"] {
+        assert!(report.contains(&format!(r#""id":"{label}""#)), "{label}");
+    }
+}
+
+#[test]
+fn editor_maps_contract_lines_after_imports_and_only_navigates_local_symbols() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("entry file.trame");
+    std::fs::write(&path, "").unwrap();
+    let uri = format!("file://{}", path.display()).replace(' ', "%20");
+    let source = "use \"std:units\"\n\nfn scale(x:Frames)->Frames=x\ncase scale(2)=2";
+    let doc = json!({"uri":uri,"text":source,"version":1});
+    let responses = exchange(
+        "lsp",
+        &[
+            json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":doc}}),
+            json!({"jsonrpc":"2.0","method":"textDocument/documentSymbol","params":{"textDocument":doc},"id":1}),
+            json!({"jsonrpc":"2.0","method":"textDocument/definition","params":{"textDocument":doc,"position":{"line":3,"character":6}},"id":2}),
+            json!({"jsonrpc":"2.0","method":"textDocument/definition","params":{"textDocument":doc,"position":{"line":2,"character":12}},"id":3}),
+            json!({"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":doc,"contentChanges":[{"text":source.replace("x:Frames","x:Missing")}]}}),
+        ],
+    );
+    assert_eq!(responses[0]["params"]["diagnostics"], json!([]));
+    assert_eq!(responses[1]["result"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        responses[2]["result"]["range"]["start"],
+        json!({"line":2,"character":3})
+    );
+    assert!(responses[3]["result"].is_null());
+    assert_eq!(
+        responses[4]["params"]["diagnostics"][0]["range"]["start"]["line"],
+        2
+    );
+}

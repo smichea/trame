@@ -1,0 +1,71 @@
+struct Sample { name: Text, before: Num, after: Num }
+struct Row { name: Text, count: Num, before: Num, after: Num }
+struct Comparison { rows: Array<Row>, before: Num, after: Num, gain: Num }
+
+fn parse_rows(data: Array<Text>) -> Array<Sample> {
+    let mut samples: Array<Sample> = [];
+    let mut n = 0;
+    for raw in data {
+        n = n + 1;
+        let line = trim(raw);
+        if line != "" && !(n == 1 && line == "cas,avant_ms,apres_ms") {
+            let fields = split(line, ",");
+            let where_at = "Ligne " + show(n) + " incorrecte. ";
+            if len(fields) != 3 { fail(where_at + "Trois colonnes attendues."); }
+            let name = trim(fields[0]);
+            if name == "" || len(split(name, "|")) != 1 {
+                fail(where_at + "Nom de cas incorrect.");
+            }
+            if !numeric(fields[1]) || !numeric(fields[2]) {
+                fail(where_at + "Durées numériques finies attendues.");
+            }
+            let before = number(fields[1]);
+            let after = number(fields[2]);
+            if before <= 0 || after < 0 { fail(where_at + "Durées invalides."); }
+            push(samples, Sample { name: name, before: before, after: after });
+        }
+    }
+    if empty(samples) { fail("Le fichier ne contient aucun essai."); }
+    samples
+}
+
+fn gain(before: Num, after: Num) -> Num { 100 * (1 - after / before) }
+
+fn compare_samples(samples: Array<Sample>) -> Comparison {
+    let mut names: Array<Text> = [];
+    for s in samples {
+        if !contains_text(names, s.name) { push(names, s.name); }
+    }
+    let mut rows_out: Array<Row> = [];
+    let mut total_before = 0;
+    let mut total_after = 0;
+    for name in names {
+        let mut a: Array<Num> = [];
+        let mut b: Array<Num> = [];
+        for s in samples {
+            if s.name == name {
+                push(a, s.before);
+                push(b, s.after);
+            }
+        }
+        let ma = median(a);
+        let mb = median(b);
+        total_before = total_before + ma;
+        total_after = total_after + mb;
+        push(rows_out, Row { name: name, count: len(a), before: ma, after: mb });
+    }
+    Comparison { rows: rows_out, before: total_before, after: total_after, gain: gain(total_before, total_after) }
+}
+
+fn decimal(n: Num) -> Text { show(round(n * 100) / 100) }
+fn render(c: Comparison) -> Text {
+    let mut report = "# Temps de validation\n\n";
+    report = report + "| Cas | Essais | Avant (ms) | Après (ms) | Gain |\n";
+    report = report + "| --- | ---: | ---: | ---: | ---: |\n";
+    for row in c.rows {
+        let times = decimal(row.before) + " | " + decimal(row.after);
+        let delta = decimal(gain(row.before, row.after));
+        report = report + "| " + row.name + " | " + show(row.count) + " | " + times + " | " + delta + " % |\n";
+    }
+    report + "\nSomme des médianes par cas, de " + decimal(c.before) + " ms à " + decimal(c.after) + " ms. Gain de " + decimal(c.gain) + " %."
+}

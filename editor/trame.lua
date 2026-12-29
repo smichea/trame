@@ -8,19 +8,32 @@ local stops = {}
 vim.bo[src].filetype = "trame"
 vim.wo[win].number = true
 vim.wo[win].signcolumn = "yes"
-vim.bo[src].commentstring = "# %s"
+local blocks = false
+for _,line in ipairs(api.nvim_buf_get_lines(src,0,-1,false)) do
+  if line:match("^%s*fn%s+[^=]*{") or line:match("^%s*struct%s+[%w_<>]+%s*{") then
+    blocks = true
+    break
+  end
+end
+vim.bo[src].commentstring = blocks and "// %s" or "# %s"
 vim.cmd([[
-syntax keyword TrameKeyword type fn const enum struct case accept reject
+syntax keyword TrameKeyword type fn const enum struct case accept reject use for in if else while let mut true false
 syntax keyword TrameGuard requires ensures unit env auto pure
 syntax match TrameType /\<[A-Z][A-Za-z0-9_]*\>/
 syntax match TrameNumber /\<\d\+\(\.\d\+\)\?\>/
-syntax match TrameComment /#.*/
 highlight default link TrameKeyword Keyword
 highlight default link TrameType Type
 highlight default link TrameGuard Special
 highlight default link TrameNumber Number
 highlight default link TrameComment Comment
 ]])
+if blocks then
+  vim.cmd([[syntax match TrameComment +//.*$+]])
+  vim.cmd([[syntax region TrameString start=+"+ skip=+\\"+ end=+"+]])
+  vim.cmd("highlight default link TrameString String")
+else
+  vim.cmd([[syntax match TrameComment /#.*/]])
+end
 vim.lsp.start({name = "trame", cmd = {exe, "lsp"}, root_dir = vim.fs.dirname(path)})
 local function show(title, rows)
   if not api.nvim_win_is_valid(win) then return end
@@ -119,6 +132,10 @@ for _,name in ipairs({"Step","Next","Continue","Restart"}) do
 end
 command("Verify",0,function()
   payload({exe,"verify",path},function(o)
+    if o.static then
+      show("Vérification",{"Fonctions  "..#o.static.functions,"Instructions  "..o.static.instructions})
+      return
+    end
     show("Tests",{"Assertions  "..o.assertions,"Observations  "..o.observations,
       "Issues couvertes  "..o.outcomes_covered.." / "..o.outcomes_total,
       "Lectures d’environnement exclues  "..#o.skipped_env})
@@ -127,7 +144,7 @@ end)
 command("Context","?",function(o)
   payload(vim.list_extend({exe,"context",path},o.fargs),function(obj)
     local rows={}
-    for _,d in ipairs(obj.declarations) do table.insert(rows,"L"..d.line.."  "..d.source) end
+    for _,d in ipairs(obj.declarations) do table.insert(rows,"L"..d.line.."  "..(d.source:match("[^\n]+") or "")) end
     show("Impact et dépendances",rows)
   end)
 end)

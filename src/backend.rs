@@ -211,77 +211,111 @@ pub fn launcher(p: &Program, n: &str) -> Result<Vec<u8>> {
     })?;
     Ok(m.finish().emit()?)
 }
-pub fn application(app: &Application) -> Result<Vec<u8>> {
+fn symbol(app: &Application, i: usize) -> String {
+    format!("tm_fn_{}", crate::digest(&app.names[i]))
+}
+
+/// Transient indices depend on discovery order. Canonicalize calls by specialization.
+pub fn key(app: &Application, id: usize) -> Result<String> {
+    let code = app.functions[id]
+        .iter()
+        .map(|ins| match ins {
+            Ins::Call(i) => format!("call {}", symbol(app, *i)),
+            other => format!("{other:?}"),
+        })
+        .collect::<Vec<_>>();
+    Ok(serde_json::to_string(&(symbol(app, id), code))?)
+}
+pub fn app_main(app: &Application) -> Result<Vec<u8>> {
     let mut m = module()?;
     let entry = declare(&mut m, "main", Linkage::Export, &[I32, I64], Some(I32))?;
     let init = declare(&mut m, "tm_arguments", Linkage::Import, &[I32, I64], None)?;
-    let step = declare(&mut m, "tm_op", Linkage::Import, &[I32, I64], None)?;
-    let condition = declare(&mut m, "tm_condition", Linkage::Import, &[], Some(I32))?;
-    let text = declare(&mut m, "tm_literal", Linkage::Import, &[I64, I64], None)?;
-    let funcs = (0..app.functions.len())
-        .map(|i| declare(&mut m, &format!("tm_fn_{i}"), Linkage::Local, &[], None))
-        .collect::<Result<Vec<_>>>()?;
+    let start = declare(&mut m, &symbol(app, 0), Linkage::Import, &[], None)?;
     define(&mut m, entry, |m, b, args| {
         call(m, b, init, args);
-        call(m, b, funcs[0], &[]);
+        call(m, b, start, &[]);
         let zero = b.ins().iconst(I32, 0);
         b.ins().return_(&[zero]);
         Ok(())
     })?;
-    for (id, code) in app.functions.iter().enumerate() {
-        define(&mut m, funcs[id], |m, b, _| {
-            let mut blocks = std::collections::BTreeMap::new();
-            for (i, ins) in code.iter().enumerate() {
-                if let Ins::Jump(to) | Ins::Unless(to) = ins {
-                    ensure!(*to < code.len(), "invalid jump");
-                    blocks.entry(*to).or_insert_with(|| b.create_block());
-                    blocks.entry(i + 1).or_insert_with(|| b.create_block());
-                }
-            }
-            let mut ended = false;
-            for (pc, ins) in code.iter().enumerate() {
-                if let Some(&next) = blocks.get(&pc) {
-                    if !ended {
-                        b.ins().jump(next, &[]);
-                    }
-                    b.switch_to_block(next);
-                    ended = false;
-                }
-                match ins {
-                    Ins::Step(op, n) => {
-                        let opcode = b.ins().iconst(I32, *op as i64);
-                        let arg = b.ins().iconst(I64, *n as i64);
-                        call(m, b, step, &[opcode, arg]);
-                    }
-                    Ins::TextLit(s) => {
-                        let id = m.declare_anonymous_data(false, false)?;
-                        let mut d = DataDescription::new();
-                        let mut bytes = s.as_bytes().to_vec();
-                        bytes.push(0);
-                        d.define(bytes.into_boxed_slice());
-                        m.define_data(id, &d)?;
-                        let symbol = m.declare_data_in_func(id, b.func);
-                        let ptr = b.ins().global_value(I64, symbol);
-                        let len = b.ins().iconst(I64, s.len() as i64);
-                        call(m, b, text, &[ptr, len]);
-                    }
-                    Ins::Call(i) => {
-                        call(m, b, funcs[*i], &[]);
-                    }
-                    Ins::Jump(n) => {
-                        b.ins().jump(blocks[n], &[]);
-                        ended = true;
-                    }
-                    Ins::Unless(n) => {
-                        let flag = call(m, b, condition, &[]).unwrap();
-                        b.ins().brif(flag, blocks[&(pc + 1)], &[], blocks[n], &[]);
-                        ended = true;
-                    }
-                }
-            }
-            b.ins().return_(&[]);
-            Ok(())
-        })?;
+    Ok(m.finish().emit()?)
+}
+pub fn app_unit(app: &Application, id: usize) -> Result<Vec<u8>> {
+    let mut m = module()?;
+    let step = declare(&mut m, "tm_op", Linkage::Import, &[I32, I64], None)?;
+    let condition = declare(&mut m, "tm_condition", Linkage::Import, &[], Some(I32))?;
+    let text = declare(&mut m, "tm_literal", Linkage::Import, &[I64, I64], None)?;
+    let code = &app.functions[id];
+    let mut funcs = std::collections::BTreeMap::new();
+    funcs.insert(
+        id,
+        declare(&mut m, &symbol(app, id), Linkage::Export, &[], None)?,
+    );
+    for ins in code {
+        if let Ins::Call(i) = ins
+            && let std::collections::btree_map::Entry::Vacant(slot) = funcs.entry(*i)
+        {
+            slot.insert(declare(
+                &mut m,
+                &symbol(app, *i),
+                Linkage::Import,
+                &[],
+                None,
+            )?);
+        }
     }
+    define(&mut m, funcs[&id], |m, b, _| {
+        let mut blocks = std::collections::BTreeMap::new();
+        for (i, ins) in code.iter().enumerate() {
+            if let Ins::Jump(to) | Ins::Unless(to) = ins {
+                ensure!(*to < code.len(), "invalid jump");
+                blocks.entry(*to).or_insert_with(|| b.create_block());
+                blocks.entry(i + 1).or_insert_with(|| b.create_block());
+            }
+        }
+        let mut ended = false;
+        for (pc, ins) in code.iter().enumerate() {
+            if let Some(&next) = blocks.get(&pc) {
+                if !ended {
+                    b.ins().jump(next, &[]);
+                }
+                b.switch_to_block(next);
+                ended = false;
+            }
+            match ins {
+                Ins::Step(op, n) => {
+                    let opcode = b.ins().iconst(I32, *op as i64);
+                    let arg = b.ins().iconst(I64, *n as i64);
+                    call(m, b, step, &[opcode, arg]);
+                }
+                Ins::TextLit(s) => {
+                    let id = m.declare_anonymous_data(false, false)?;
+                    let mut d = DataDescription::new();
+                    let mut bytes = s.as_bytes().to_vec();
+                    bytes.push(0);
+                    d.define(bytes.into_boxed_slice());
+                    m.define_data(id, &d)?;
+                    let symbol = m.declare_data_in_func(id, b.func);
+                    let ptr = b.ins().global_value(I64, symbol);
+                    let len = b.ins().iconst(I64, s.len() as i64);
+                    call(m, b, text, &[ptr, len]);
+                }
+                Ins::Call(i) => {
+                    call(m, b, funcs[i], &[]);
+                }
+                Ins::Jump(n) => {
+                    b.ins().jump(blocks[n], &[]);
+                    ended = true;
+                }
+                Ins::Unless(n) => {
+                    let flag = call(m, b, condition, &[]).unwrap();
+                    b.ins().brif(flag, blocks[&(pc + 1)], &[], blocks[n], &[]);
+                    ended = true;
+                }
+            }
+        }
+        b.ins().return_(&[]);
+        Ok(())
+    })?;
     Ok(m.finish().emit()?)
 }

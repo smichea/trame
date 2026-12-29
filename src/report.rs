@@ -3,7 +3,6 @@
 use crate::{
     graph::Graph,
     impact::{Index, Snapshot},
-    language::Program,
 };
 use anyhow::{Result, ensure};
 use serde::Deserialize;
@@ -37,11 +36,25 @@ pub fn render(path: &Path, history: Option<&Path>) -> Result<String> {
     let nodes = if path.is_dir() {
         packages(Graph::scan(path)?)
     } else if path.extension().is_some_and(|s| s == "trame") {
-        let program = Program::parse(&fs::read_to_string(path)?)?;
-        program.order.iter().map(|id|{
-            let n=&program.nodes[id];
-            json!({"id":id,"name":id,"kind":n.source.split_whitespace().next(),"location":format!("L{} · {}",n.line,n.source),"deps":n.uses})
-        }).collect()
+        let source = crate::sources::read(path)?;
+        let context = crate::assistant::context(&source, None)?;
+        context["declarations"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|n| {
+                let id = &n["id"];
+                let line = &n["line"];
+                let signature = n["source"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .lines()
+                    .next()
+                    .unwrap_or_default();
+                json!({"id":id, "name":id, "kind":signature.split_whitespace().next(),
+                "location":format!("L{line} · {signature}"), "deps":n["uses"]})
+            })
+            .collect()
     } else {
         let data = fs::read(path)?;
         if let Ok(snapshot) = serde_json::from_slice::<Snapshot>(&data) {

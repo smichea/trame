@@ -3,6 +3,7 @@
 use crate::{
     digest,
     language::{Item, Program},
+    sources::Document,
 };
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
@@ -44,20 +45,46 @@ pub fn context(source: &str, query: Option<&str>) -> Result<Value> {
     )
 }
 
+pub fn file_context(path: &Path, query: Option<&str>) -> Result<Value> {
+    document_context(&Document::load(path)?, query)
+}
+
+fn document_context(document: &Document, query: Option<&str>) -> Result<Value> {
+    let mut report = context(&document.source, query)?;
+    report["digest"] = json!(document.fingerprint(&document.entry));
+    if document.entry != document.source {
+        let local = document
+            .entry_lines()
+            .collect::<std::collections::BTreeMap<_, _>>();
+        for row in report["declarations"]
+            .as_array_mut()
+            .context("missing declarations")?
+        {
+            let line = row["line"].as_u64().context("missing line")? as usize;
+            row["imported"] = json!(!local.contains_key(&line));
+            if let Some(number) = local.get(&line) {
+                row["entry_line"] = json!(number);
+            }
+        }
+    }
+    Ok(report)
+}
+
 fn tools() -> Value {
     json!([
         {"name":"trame_context","description":"Read declarations, dependencies, tests and impact for the configured module.",
          "inputSchema":{"type":"object","properties":{"name":{"type":"string"}},"additionalProperties":false}},
         {"name":"trame_verify","description":"Run deterministic contracts and boundary cases with no environment access.",
          "inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
-        {"name":"trame_propose","description":"Draft one insert or replacement, or generate regression cases. Use the context digest as base. Return the checked candidate without writing.",
+        {"name":"trame_propose","description":"Insert or replace a declaration in the entry file, or generate regression cases. Imports are read-only. Use the context digest as base. Return the checked candidate without writing.",
          "inputSchema":{"type":"object","properties":{"name":{"type":"string"},"base":{"type":"string"},"action":{"enum":["insert","replace","cases"],"type":"string"},"code":{"type":"string"}},"required":["name","base","action"],"additionalProperties":false}},
         {"name":"trame_run","description":"Evaluate a pure numerical function.",
          "inputSchema":{"type":"object","properties":{"name":{"type":"string"},"args":{"type":"array","items":{"type":"string"}}},"required":["name","args"],"additionalProperties":false}}
     ])
 }
 
-fn call(source: &str, params: &Value) -> Result<Value> {
+fn call(document: &Document, params: &Value) -> Result<Value> {
+    let source = document.source.as_str();
     let empty = json!({});
     let args = params
         .get("arguments")
@@ -69,10 +96,13 @@ fn call(source: &str, params: &Value) -> Result<Value> {
         .map(|v| v.as_str().context("expected a function name"))
         .transpose()?;
     match params["name"].as_str() {
-        Some("trame_context") if args.keys().all(|k| k == "name") => context(source, name),
-        Some("trame_propose") => {
-            crate::proposal::preview(source, serde_json::from_value(Value::Object(args.clone()))?)
+        Some("trame_context") if args.keys().all(|k| k == "name") => {
+            document_context(document, name)
         }
+        Some("trame_propose") => crate::proposal::preview_document(
+            document,
+            serde_json::from_value(Value::Object(args.clone()))?,
+        ),
         Some("trame_verify") if args.is_empty() && crate::proposal::blocks(source) => {
             Ok(crate::application::Application::compile(source)?.summary())
         }
@@ -89,7 +119,7 @@ fn call(source: &str, params: &Value) -> Result<Value> {
 }
 
 pub fn mcp(path: &Path) -> Result<()> {
-    let source = crate::sources::read(path)?;
+    let document = Document::load(path)?;
     let mut out = io::stdout().lock();
     let mut ready = false;
     for line in io::stdin().lock().lines() {
@@ -109,7 +139,7 @@ pub fn mcp(path: &Path) -> Result<()> {
             Some("ping") => reply["result"] = json!({}),
             Some("tools/list") if ready => reply["result"] = json!({"tools":tools()}),
             Some("tools/call") if ready => {
-                reply["result"] = match call(&source, &req["params"]) {
+                reply["result"] = match call(&document, &req["params"]) {
                     Ok(result) => {
                         json!({"content":[{"type":"text","text":result.to_string()}],"structuredContent":result,"isError":false})
                     }

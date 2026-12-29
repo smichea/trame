@@ -45,3 +45,27 @@ jobs:
           "$t" profile "$dir/main.trame" retained 65539
           "$t" report "$dir/main.trame" > "$dir/report.html"
           python3 scripts/measure.py --samples 9
+      - name: Compile Cadence and compare reports with a clean environment
+        run: |
+          t=target/release/trame
+          dir="$RUNNER_TEMP/trame-demo"
+          f=apps/cadence/main.trame
+          "$t" validate apps/cadence --native
+          "$t" modules "$f"
+          "$t" context "$f" median
+          "$t" app build "$f" "$dir/cadence" --static
+          "$t" app run "$f" apps/cadence/sample.csv - 80 > "$dir/interpreted.md"
+          env -i "$dir/cadence" - - 80 < apps/cadence/sample.csv > "$dir/native.md"
+          diff -u "$dir/interpreted.md" "$dir/native.md"
+          if env -i "$dir/cadence" apps/cadence/sample.csv - 81; then exit 1; fi
+          python3 scripts/to_csv.py docs/mesures-2.0.jsonl > "$dir/edits.csv"
+          diff -u docs/editions-2.0.csv "$dir/edits.csv"
+          env -i "$dir/cadence" "$dir/edits.csv" - 80
+          python3 scripts/to_csv.py docs/mesures-osage-2.0.jsonl > "$dir/osage.csv"
+          diff -u docs/editions-osage-2.0.csv "$dir/osage.csv"
+          env -i "$dir/cadence" "$dir/osage.csv" - 80
+          "$t" report "$f" > "$dir/cadence.html"
+          "$t" export examples/budget.trame "$dir/ffi"
+          test -s "$dir/ffi/libtrame.a"
+          test -s "$dir/ffi/trame.h"
+          test -s "$dir/ffi/trame.rs"

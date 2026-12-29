@@ -9,6 +9,9 @@ use serde_json::{Value, json};
 use std::{fs, io::Write, path::Path, process::Command};
 
 pub fn build(path: &Path, entry: &str, out: &Path, static_link: bool) -> Result<Value> {
+    if entry == "main" && crate::proposal::blocks(&crate::sources::read(path)?) {
+        return app(path, out, static_link);
+    }
     link(path, Some(entry), out, static_link)
 }
 pub fn app(path: &Path, out: &Path, static_link: bool) -> Result<Value> {
@@ -73,17 +76,38 @@ fn link(path: &Path, entry: Option<&str>, out: &Path, static_link: bool) -> Resu
         let a = crate::application::Application::compile(&source)?;
         let target = objects::compiler();
         let (main, written) =
-            objects::materialize(&dir, &source, &target, "app", || backend::application(&a))?;
+            objects::materialize(&dir, &a.names[0], &target, "app-launcher", || {
+                backend::app_main(&a)
+            })?;
         let mut objects = objects::Objects {
             compiled: vec![],
             reused: vec![],
             files: Default::default(),
             target,
         };
-        if written {
-            objects.compiled = a.names
-        } else {
-            objects.reused = a.names
+        let mut pending = vec![0];
+        let mut visited = std::collections::BTreeSet::new();
+        while let Some(i) = pending.pop() {
+            if !visited.insert(i) {
+                continue;
+            }
+            let name = a.names[i].clone();
+            for instruction in &a.functions[i] {
+                if let crate::application::Ins::Call(next) = instruction {
+                    pending.push(*next)
+                }
+            }
+            let material = backend::key(&a, i)?;
+            let (file, built) =
+                objects::materialize(&dir, &material, &objects.target, "block", || {
+                    backend::app_unit(&a, i)
+                })?;
+            objects.files.insert(name.clone(), file);
+            if built {
+                objects.compiled.push(name)
+            } else {
+                objects.reused.push(name)
+            }
         }
         (main, written, objects)
     };

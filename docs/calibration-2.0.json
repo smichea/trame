@@ -1,0 +1,182 @@
+{
+  "adaptive": {
+    "bit_exact": true,
+    "cache_hit": false,
+    "calibration": {
+      "best": "tiled",
+      "device": null,
+      "excluded": {
+        "gpu": "GPU differs from f64 reference"
+      },
+      "samples_ns": {
+        "avx": [
+          12563219,
+          12542993,
+          14772502,
+          7980096,
+          7374990
+        ],
+        "direct": [
+          6949512,
+          5733421,
+          5967311,
+          2645134,
+          6175375
+        ],
+        "parallel": [
+          13165142,
+          9660298,
+          12851497,
+          7153615,
+          9725175
+        ],
+        "parallel-tiled": [
+          5718714,
+          5440697,
+          5138030,
+          5548163,
+          6693982
+        ],
+        "scalar": [
+          12302024,
+          11852554,
+          14363947,
+          6986146,
+          8376201
+        ],
+        "tiled": [
+          7490532,
+          6627423,
+          2563718,
+          2814279,
+          2950919
+        ]
+      }
+    },
+    "mode": "tiled",
+    "policy": "adaptive",
+    "precision": "f64",
+    "rows": 262147
+  },
+  "adaptive-f32": {
+    "bit_exact": true,
+    "cache_hit": false,
+    "calibration": {
+      "best": "parallel-tiled",
+      "device": "Intel(R) Iris(R) Xe Graphics (RPL-U)",
+      "excluded": {},
+      "samples_ns": {
+        "avx": [
+          7117794,
+          7585059,
+          15286681,
+          9965340,
+          14668978
+        ],
+        "direct": [
+          3069497,
+          7716865,
+          7213613,
+          7352393,
+          6821574
+        ],
+        "gpu": [
+          40850984,
+          33327940,
+          34170451,
+          33655619,
+          36117044
+        ],
+        "parallel": [
+          8003369,
+          17599640,
+          15953917,
+          14591792,
+          19358711
+        ],
+        "parallel-tiled": [
+          4045186,
+          3434734,
+          8124921,
+          6909245,
+          7003099
+        ],
+        "scalar": [
+          17945340,
+          15176356,
+          14278100,
+          13012398,
+          14517968
+        ],
+        "tiled": [
+          4555611,
+          5191531,
+          10101205,
+          8817101,
+          10477005
+        ]
+      }
+    },
+    "mode": "parallel-tiled",
+    "policy": "adaptive-f32",
+    "precision": "f64",
+    "rows": 262147
+  },
+  "gpu": {
+    "bit_exact": false,
+    "device": "Intel(R) Iris(R) Xe Graphics (RPL-U)",
+    "gpu_reused": false,
+    "kind": "IntegratedGpu",
+    "max_relative_error": 2.0278560936908223e-07,
+    "mode": "gpu",
+    "precision": "f32",
+    "rows": 262147,
+    "transfer_dispatch_readback_ns": 154492322
+  },
+  "stream": [
+    {
+      "bit_exact": true,
+      "device": "Intel(R) Iris(R) Xe Graphics (RPL-U)",
+      "gpu_reused": false,
+      "kind": "IntegratedGpu",
+      "max_relative_error": 0.0,
+      "mode": "gpu",
+      "precision": "f32",
+      "rows": 2,
+      "transfer_dispatch_readback_ns": 167996881,
+      "values": [
+        3.0,
+        4.0
+      ]
+    },
+    {
+      "bit_exact": true,
+      "device": "Intel(R) Iris(R) Xe Graphics (RPL-U)",
+      "gpu_reused": true,
+      "kind": "IntegratedGpu",
+      "max_relative_error": 0.0,
+      "mode": "gpu",
+      "precision": "f32",
+      "rows": 2,
+      "transfer_dispatch_readback_ns": 3963036,
+      "values": [
+        4.0,
+        3.0
+      ]
+    },
+    {
+      "bit_exact": true,
+      "device": "Intel(R) Iris(R) Xe Graphics (RPL-U)",
+      "gpu_reused": false,
+      "kind": "IntegratedGpu",
+      "max_relative_error": 0.0,
+      "mode": "gpu",
+      "precision": "f32",
+      "rows": 1,
+      "transfer_dispatch_readback_ns": 147145944,
+      "values": [
+        3.0
+      ]
+    }
+  ]
+}

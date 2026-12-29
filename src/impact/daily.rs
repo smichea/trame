@@ -50,15 +50,23 @@ pub fn daily(root: &Path, mode: &str) -> Result<Value> {
         ensure!(base.starts_with(&root), "package outside workspace");
         let src = inside(&base, source)?;
         let generated = inside(&base, rust)?;
-        let body = fs::read_to_string(&src)?;
-        let p = crate::language::Program::parse(&body)?;
+        let inputs = crate::sources::Sources::load(&src)?;
+        let p = crate::language::Program::parse(&inputs.text)?;
         let (report, _) = p.verify(false)?;
         let expected = p.rust();
         ensure!(
             expected == fs::read_to_string(&generated)?,
             "{name}: stale Rust for {source}"
         );
-        checked.insert(src, digest(body));
+        for (rel, hash) in inputs.files {
+            let input = src
+                .parent()
+                .context("missing contract directory")?
+                .join(rel);
+            if let Some(prior) = checked.insert(input, hash.clone()) {
+                ensure!(prior == hash, "shared contract changed during validation");
+            }
+        }
         checked.insert(generated, digest(expected));
         let data = json!({"source":source,"assertions":report["assertions"],"observations":report["observations"]});
         ensure!(

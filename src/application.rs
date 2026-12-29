@@ -12,6 +12,8 @@ enum Ty {
     Bool,
     Text,
     Unit,
+    // Only present while checking declarations before specialization.
+    Param(usize),
     Array(Box<Ty>),
     Record(String, Vec<Ty>),
 }
@@ -40,13 +42,13 @@ fn parts(t: &Type) -> Result<(String, Vec<&Type>)> {
         bail!("expected type name")
     };
     ensure!(
-        p.qself.is_none() && p.path.segments.len() == 1,
+        p.qself.is_none() && p.path.leading_colon.is_none() && p.path.segments.len() == 1,
         "unsupported type"
     );
     let s = &p.path.segments[0];
     let args = match &s.arguments {
         syn::PathArguments::None => vec![],
-        syn::PathArguments::AngleBracketed(a) => a
+        syn::PathArguments::AngleBracketed(a) if !a.args.is_empty() => a
             .args
             .iter()
             .map(|v| match v {
@@ -60,6 +62,10 @@ fn parts(t: &Type) -> Result<(String, Vec<&Type>)> {
 }
 fn params(g: &syn::Generics) -> Result<Vec<String>> {
     ensure!(g.where_clause.is_none(), "unexpected constraints");
+    ensure!(
+        g.lt_token.is_none() || !g.params.is_empty(),
+        "empty type parameter list"
+    );
     let mut names = vec![];
     for p in &g.params {
         let syn::GenericParam::Type(t) = p else {
@@ -68,6 +74,8 @@ fn params(g: &syn::Generics) -> Result<Vec<String>> {
         let n = t.ident.to_string();
         ensure!(
             !names.contains(&n)
+                && t.attrs.is_empty()
+                && t.colon_token.is_none()
                 && t.bounds.is_empty()
                 && t.default.is_none()
                 && !matches!(n.as_str(), "Num" | "Bool" | "Text" | "Array"),
@@ -112,7 +120,6 @@ impl Application {
                             && matches!(f.vis, syn::Visibility::Inherited),
                         "unsupported function qualifiers"
                     );
-                    params(&f.sig.generics)?;
                     ensure!(
                         !builtin(&n) && c.funcs.insert(n.clone(), f).is_none(),
                         "duplicate or reserved function {n}"
@@ -120,15 +127,19 @@ impl Application {
                 }
                 Item::Struct(s) => {
                     let n = s.ident.to_string();
-                    params(&s.generics)?;
                     ensure!(
                         s.attrs.is_empty()
+                            && matches!(s.vis, syn::Visibility::Inherited)
                             && matches!(s.fields, syn::Fields::Named(_))
                             && !matches!(n.as_str(), "Num" | "Bool" | "Text" | "Array"),
                         "expected named record"
                     );
                     let mut fields = Set::new();
                     for f in &s.fields {
+                        ensure!(
+                            f.attrs.is_empty() && matches!(f.vis, syn::Visibility::Inherited),
+                            "unsupported field qualifiers"
+                        );
                         ensure!(
                             fields.insert(f.ident.as_ref().unwrap().to_string()),
                             "duplicate field"
@@ -139,6 +150,7 @@ impl Application {
                 _ => bail!("expected fn or struct"),
             }
         }
+        c.validate_declarations()?;
         let entry = c.funcs.get("main").context("missing fn main()")?;
         ensure!(
             entry.sig.inputs.is_empty() && entry.sig.generics.params.is_empty(),
@@ -206,6 +218,7 @@ impl Application {
     }
 }
 fn signature(f: &syn::ItemFn) -> Result<Vec<(String, &Type)>> {
+    let mut names = Set::new();
     f.sig
         .inputs
         .iter()
@@ -217,8 +230,16 @@ fn signature(f: &syn::ItemFn) -> Result<Vec<(String, &Type)>> {
                 bail!("expected parameter name")
             };
             ensure!(
-                i.by_ref.is_none() && i.mutability.is_none() && i.subpat.is_none(),
+                v.attrs.is_empty()
+                    && i.by_ref.is_none()
+                    && i.mutability.is_none()
+                    && i.subpat.is_none(),
                 "parameters are immutable"
+            );
+            ensure!(
+                names.insert(i.ident.to_string()),
+                "duplicate parameter {}",
+                i.ident
             );
             Ok((i.ident.to_string(), v.ty.as_ref()))
         })
@@ -233,6 +254,101 @@ struct Compiler {
     depth: usize,
 }
 impl Compiler {
+    // Check names, arities and inference even for generic declarations that
+    // have no callers. Only inputs can supply a type argument in Trame.
+    fn inputs<'a>(
+        &self,
+        generics: &syn::Generics,
+        types: impl Iterator<Item = &'a Type>,
+    ) -> Result<(Bindings, Vec<Ty>)> {
+        let vars = params(generics)?
+            .into_iter()
+            .enumerate()
+            .map(|(i, n)| (n, Param(i)))
+            .collect::<Bindings>();
+        let inputs = types
+            .map(|t| self.ty(t, &vars))
+            .collect::<Result<Vec<_>>>()?;
+        let mut used = Set::new();
+        let mut todo = inputs.iter().collect::<Vec<_>>();
+        while let Some(ty) = todo.pop() {
+            match ty {
+                Param(i) => {
+                    used.insert(*i);
+                }
+                Array(t) => todo.push(t),
+                Record(_, args) => todo.extend(args),
+                _ => {}
+            }
+        }
+        ensure!(
+            used.len() == vars.len(),
+            "cannot infer all type parameters from inputs"
+        );
+        Ok((vars, inputs))
+    }
+
+    fn validate_declarations(&self) -> Result<()> {
+        self.validate_records()?;
+        for (name, f) in &self.funcs {
+            let args = signature(f)?;
+            let (vars, _) = self
+                .inputs(&f.sig.generics, args.into_iter().map(|(_, t)| t))
+                .with_context(|| format!("parameters of {name}"))?;
+            if let syn::ReturnType::Type(_, t) = &f.sig.output {
+                self.ty(t, &vars)
+                    .with_context(|| format!("return type of {name}"))?;
+            }
+        }
+        Ok(())
+    }
+
+    // Record which generic arguments are stored by value. For example
+    // Wrap<T> { value: T } embeds T, but List<T> { items: Array<T> } does
+    // not. A back edge while computing a layout has no finite value.
+    fn validate_records(&self) -> Result<()> {
+        let mut pending = Map::new();
+        for (name, decl) in &self.records {
+            let (_, fields) = self
+                .inputs(&decl.generics, decl.fields.iter().map(|f| &f.ty))
+                .with_context(|| format!("struct {name}"))?;
+            pending.insert(name, fields);
+        }
+        let mut layouts = Map::<_, Set<usize>>::new();
+        while let Some((name, fields)) = pending.pop_first() {
+            let mut stack = vec![(name, fields, Set::new())];
+            while let Some((_, todo, inline)) = stack.last_mut() {
+                match todo.pop() {
+                    Some(Param(i)) => {
+                        inline.insert(i);
+                    }
+                    Some(Record(dep, args)) => {
+                        if let Some(indices) = layouts.get(&dep) {
+                            for (i, arg) in args.into_iter().enumerate() {
+                                if indices.contains(&i) {
+                                    todo.push(arg);
+                                }
+                            }
+                        } else {
+                            // A known record in neither map is on this stack.
+                            let (name, fields) = pending
+                                .remove_entry(&dep)
+                                .with_context(|| format!("recursive record by value: {dep}"))?;
+                            todo.push(Record(dep, args));
+                            stack.push((name, fields, Set::new()));
+                        }
+                    }
+                    Some(Array(_) | Num | Text | Bool | Unit) => {}
+                    None => {
+                        let (name, _, inline) = stack.pop().unwrap();
+                        layouts.insert(name, inline);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn ty(&self, t: &Type, vars: &Bindings) -> Result<Ty> {
         let (n, a) = parts(t)?;
         Ok(match (n.as_str(), a.as_slice()) {
@@ -240,7 +356,10 @@ impl Compiler {
             ("Text", []) => Text,
             ("Bool", []) => Bool,
             ("Array", [t]) => self.ty(t, vars)?.array(),
-            (_, []) if vars.contains_key(&n) => vars[&n].clone(),
+            _ if vars.contains_key(&n) => {
+                ensure!(a.is_empty(), "type parameter {n} takes no arguments");
+                vars[&n].clone()
+            }
             _ => {
                 let decl = self
                     .records
@@ -374,6 +493,8 @@ fn builtin(n: &str) -> bool {
             | "read"
             | "write"
             | "check"
+            | "fail"
+            | "numeric"
             | "round"
             | "abs"
             | "floor"
@@ -672,6 +793,8 @@ impl Body<'_> {
                     ("split", [Text, Text]) => (Op::Split, Text.array()),
                     ("trim", [Text]) => (Op::Trim, Text),
                     ("number", [Text]) => (Op::Parse, Num),
+                    ("fail", [Text]) => (Op::Fail, Unit),
+                    ("numeric", [Text]) => (Op::Numeric, Bool),
                     ("check", [Bool]) => (Op::Check, Unit),
                     ("sqrt", [Num]) => (Op::Sqrt, Num),
                     ("abs", [Num]) => (Op::Abs, Num),
