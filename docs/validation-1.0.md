@@ -1,137 +1,116 @@
-# Validation de Trame 1.0
+# Trame 1.0 measurements
 
-Campagne locale du 28 décembre 2026 sur un Intel Core i5-1335U sous Linux
-x86-64, Rust 1.99.0, Clang 23.1.3 et Intel Iris Xe. La machine effectuait
-d’autres compilations. Les [échantillons bruts](mesures-1.0.json) montrent
-les écarts entre passages. Le code correspond à la
-[révision 940683e](https://github.com/smichea/trame/commit/940683e82484b5b4b7ce3393345d3005ae6a6efc).
-Le [guide](guide.md) précise les prérequis et le périmètre des commandes.
+December 28, 2026, Intel Core i5-1335U, Linux x86-64, Rust 1.99.0,
+Clang 23.1.3 and Intel Iris Xe. Other compilations were active.
+See the [raw samples](mesures-1.0.json),
+[revision 940683e](https://github.com/smichea/trame/commit/940683e82484b5b4b7ce3393345d3005ae6a6efc)
+and [1.0 guide](guide.md) for variability, source and prerequisites.
 
-## Durée de validation après une modification
+## Validation after an edit
 
-Le pilote travaille sur des copies temporaires de deux bibliothèques
-d’Osage. Il mesure le délai de réponse complet, compilation comprise,
-après trois changements de corps équivalents par stratégie. La référence
-de couverture est acquise une fois, avant les mesures. Chaque édition
-invalide le binaire de test. Chaque stratégie rencontre une fois chacune
-des trois variantes. Cargo utilise le profil de test avec `opt-level=2`
-et un seul fil pour l’exécution des tests.
+The driver used temporary copies of two Osage libraries. It measured
+end-to-end latency including compilation after three equivalent body edits
+per strategy. Coverage was recorded once before timing. Each edit
+invalidated the test binary and each strategy saw each variant once.
+Cargo ran the test profile with `opt-level=2` and one test thread.
 
-| Bibliothèque et fonction | Tests retenus | Trame `quick` | Cargo complet |
+| Library and function | Selected | Trame `quick` | Full Cargo |
 | --- | ---: | ---: | ---: |
-| Géométrie, `resident_bytes` | 2 sur 13 | 2,84 s | 2,47 s |
-| Analyse audio, `pcm16` | 1 sur 76 | 28,69 s | 43,66 s |
+| Geometry, `resident_bytes` | 2 of 13 | 2.84 s | 2.47 s |
+| Audio analysis, `pcm16` | 1 of 76 | 28.69 s | 43.66 s |
 
-La médiane diminue de 34 % sur l’audio et augmente de 15 % sur la
-géométrie. Dans cette petite suite, le surcoût de la sélection et de
-la préparation du binaire peut dépasser le temps des
-tests écartés. Ces médianes de trois passages sous charge ne suffisent
-pas pour établir un gain stable sur une autre machine.
+Median time fell 34% for audio and rose 15% for geometry. For short suites,
+selection and binary setup can cost more than the skipped tests. Three
+runs under load cannot establish a stable speedup on another machine.
 
-La première modification valide et une modification fautive sont aussi
-soumises à `qualify`, qui rejoue ensuite tous les tests unitaires actifs
-avec Cargo. L’omission des descripteurs dans le calcul de mémoire a fait
-échouer deux tests. La corruption de la signature WAV en a fait échouer
-un. La sélection a retrouvé les trois échecs sans divergence constatée.
-Ces deux erreurs ne couvrent pas tous les changements possibles.
-Conserver la suite complète des projets en intégration continue.
+`qualify` checked a valid edit and a faulty one against every active
+library unit test through Cargo. Omitting descriptors from memory
+accounting broke two tests. Corrupting the WAV signature broke one.
+The selection found all three failures. Keep full project suites in CI
+because these two faults cover only a small portion of possible changes.
 
-## Relances sans nouvelle édition
+## Repeated runs without edits
 
-Après la première qualification, le service garde le binaire privé et
-relance les tests à chaque requête. La comparaison entre `quick` et
-`full` isole l’effet de la sélection sur ce binaire. La colonne Cargo
-comprend aussi le lancement de Cargo. L’ordre des trois modes tourne
-sur cinq passages par mode. Les temps sont les médianes.
+After qualification the server keeps a private binary and reruns the tests
+on every request. Comparing `quick` with `full` isolates selection on that
+binary. The Cargo column includes Cargo startup. Run order rotated over
+five repetitions per mode. Values are medians.
 
-| Bibliothèque | Sélection résidente | Suite résidente | Cargo complet |
+| Library | Resident selection | Resident full suite | Full Cargo |
 | --- | ---: | ---: | ---: |
-| Géométrie | 6,47 ms | 9,60 ms | 96,18 ms |
-| Analyse audio | 14,55 ms | 15,94 s | 18,52 s |
+| Geometry | 6.47 ms | 9.60 ms | 96.18 ms |
+| Audio analysis | 14.55 ms | 15.94 s | 18.52 s |
 
-## Couverture et mutations Rust
+## Rust coverage and mutations
 
-L’audit d’`osage-geometry` a observé 42 des 44 issues instrumentées
-des conditions et de leurs opérandes avec les 13 tests actifs. Huit
-mutations de comparaison sur dix ont déclenché des échecs. Les deux
-survivantes, aux lignes 167 et 183 de `indexed.rs`, modifient une garde
-sur le nombre d’indices ou de sommets produits.
-Pour les analyser, vérifier le cas d’un élément excédentaire exactement
-à la limite du tampon. Le contrôle final de la longueur peut masquer
-l’effet de la mutation.
-Les sondes portent sur les décisions prises en charge par `audit`.
-Elles ne mesurent pas tous les chemins du programme.
+The 13 active `osage-geometry` tests exercised 42 of 44 instrumented
+condition and operand outcomes. Eight of ten comparison mutations
+triggered failures. Survivors at lines 167 and 183 of `indexed.rs` changed
+a guard on the number of indices or vertices produced. Test an extra item
+right at the buffer boundary. The final length check may hide the effect.
+Probes cover only the decisions supported by `audit`.
 
-Sur deux autres paquets, Trame a construit les index et produit les
-rapports HTML hors ligne. L’index de `osage-procedural` contient
-98 symboles et suit 69 fichiers. Celui de `osage-render` contient
-401 symboles et suit 137 fichiers. Leurs suites complètes et celles
-des autres paquets d’Osage n’ont pas été exécutées dans cette campagne.
+Two additional packages produced indexes and offline HTML reports.
+`osage-procedural` had 98 symbols and 69 tracked files. `osage-render`
+had 401 symbols and 137 files. This experiment excluded their complete
+suites and those of the remaining Osage packages.
 
-## Compilation incrémentale
+## Incremental compilation
 
-Les deux premières lignes incluent le lancement de Trame et l’accès au
-cache. La première utilise à chaque fois un nouveau chemin source avec
-un contenu identique. Les deux dernières mesurent la mise à jour du
-module typé dans le service résident, communication JSON comprise.
-Chaque expérience compte 31 passages.
+The first two rows include startup and cache access. The first uses a
+new source path with identical content each time. The final two measure
+resident typed-module updates including JSON communication. Each
+experiment had 31 runs.
 
-| Expérience | Médiane | p95 |
+| Experiment | Median | p95 |
 | --- | ---: | ---: |
-| Première génération de Rust pour `view.trame` | 5,141 ms | 14,669 ms |
-| Nouvelle commande avec cache | 4,956 ms | 7,389 ms |
-| Modification de `retained_threshold` dans le service | 0,172 ms | 0,278 ms |
-| Modification de `pick_500` parmi 1 000 fonctions | 3,224 ms | 3,440 ms |
+| First Rust output for `view.trame` | 5.141 ms | 14.669 ms |
+| New invocation with cache | 4.956 ms | 7.389 ms |
+| Edit `retained_threshold` in the service | 0.172 ms | 0.278 ms |
+| Edit `pick_500` among 1,000 functions | 3.224 ms | 3.440 ms |
 
-Une seule déclaration a été revérifiée par mise à jour résidente.
-Les deux modules ont respectivement réutilisé 14 et 1 000 déclarations.
-Ce temps exclut la production d’objets, l’édition de liens et rustc.
+Each resident update rechecked one declaration. The modules reused 14
+and 1,000 declarations respectively. Timing excludes object generation,
+linking and rustc.
 
-Pour contrôler l’invalidation native, un second essai travaille sur une
-copie des fonctions de `budget.trame` sans les exemples de résultat.
-À froid, `remaining` et `frame` sont compilées. À code identique, la
-liaison est évitée. Après remplacement du calcul de `remaining` par
-le plafond initial, cette seule fonction est recompilée puis le programme
-est relié. Pour les entrées 12 000 et 4 300, le résultat de l’exécutable
-statique passe bien de 7 700 à 12 000.
+A separate native invalidation test copied `budget.trame` functions
+without the expected-result examples. A cold build compiled `remaining`
+and `frame`. Identical code skipped linking. Replacing the calculation
+in `remaining` with the initial limit recompiled only that function and
+relinked. For inputs 12,000 and 4,300, the static program's output changed
+from 7,700 to 12,000 as expected.
 
-## Choix du CPU et du GPU
+## CPU and GPU selection
 
-Le test de fonctionnement sur Iris Xe utilise la construction de
-développement avec `--features gpu` et 262 147 paires d’entrées de
-`retained_threshold`. Le GPU en `f32` a atteint un écart relatif maximal
-de 2,03 × 10⁻⁷. La politique stricte `adaptive` l’a écarté et a choisi AVX.
-Avec `adaptive-f32`, le GPU est admissible. Le CPU scalaire a obtenu la
-meilleure médiane des cinq essais par variante, préparation et contrôles
-compris. La charge du poste a beaucoup varié. Pour choisir une variante
-en production, refaire le profil en mode `release` sur les données et le
-matériel visés.
+The Iris Xe test used a development build with `--features gpu` and
+262,147 input pairs for `retained_threshold`. Maximum relative error on
+the `f32` GPU was 2.03 × 10⁻⁷. Strict `adaptive` rejected it and picked AVX.
+Under `adaptive-f32` the GPU qualified, but the scalar CPU had the lowest
+median over five runs per variant, including preparation and checks.
+Machine load varied considerably. Profile a release build on the target
+data and hardware before choosing a production path.
 
-## Contrats, exécutables et éditeur
+## Contracts, native programs and editor
 
-- Les 42 tests Rust de Trame ont réussi, y compris ceux qui utilisent
-  Clang et les outils LLVM. Ils vérifient notamment le refus des contrats
-  contradictoires, des exemples faux et des sorties générées obsolètes.
-- Sur les trois modules d’exemple, les 84 appels purs comparés avec
-  l’interpréteur ont donné le même résultat en natif, y compris les
-  absences de résultat. Les lectures d’environnement ont été exclues.
-- Un manifeste temporaire contenant le contrat `view.trame` d’Osage et
-  son fichier `contracts.rs` a confirmé la conformité du Rust généré
-  et 11 autres appels natifs. Un exécutable statique de
-  `retained_threshold` a renvoyé `3` pour `12 4` avec un environnement vide.
-- Neovim 0.12.6 a connecté le serveur LSP, arrêté le calcul sur un point
-  d’arrêt, affiché les variables et terminé le calcul pas à pas. Le
-  script contrôle aussi les panneaux de vérification, profilage et
-  contexte. Les tests de protocole vérifient les outils MCP localement.
-- Sur une bibliothèque de contrôle, le mode `smart` a exécuté un seul
-  des deux tests après modification, puis les trois tests après ajout
-  d’un test sans réenregistrement de la couverture.
+- All 42 Trame Rust tests passed, including Clang and LLVM tests. They
+  exercised rejection of contradictory contracts, incorrect examples
+  and stale generated code.
+- Native runs of all 84 pure calls in three example modules agreed with
+  the interpreter, including absent results. Environment reads were excluded.
+- A temporary manifest with Osage's `view.trame` and `contracts.rs` checked
+  generated Rust and 11 more native calls. A static `retained_threshold`
+  returned `3` for `12 4` in an empty environment.
+- Neovim 0.12.6 connected to LSP, stopped at a breakpoint, displayed
+  variables and stepped through the calculation. The script also checked
+  verification, profiling and context panels. Local protocol tests exercised
+  MCP tools.
+- In a control library, `smart` selected one of two tests after editing,
+  then ran all three after adding a test without refreshing coverage.
 
-## Reproduire
+## Reproduce
 
-Depuis la racine du dépôt, après installation des outils du
-[guide](guide.md). Les commandes portant sur `examples` et les tests
-de Trame s’exécutent indépendamment d’Osage.
+Run from the repository root with tools from the [1.0 guide](guide.md).
+The examples and Trame tests run independently of Osage.
 
 ```sh
 cargo fetch --locked
@@ -147,10 +126,9 @@ TRAME_EXE="$PWD/$t" nvim --headless --clean -n examples/budget.trame \
 python3 scripts/measure.py --samples 31
 ```
 
-Le pilote audio demande `crates/osage-sound-analysis`. Le contrat et la
-bibliothèque `crates/osage-geometry` proviennent du chantier local Osage.
-Ils peuvent manquer dans une copie publique. Le script s’arrête si les
-fragments à modifier ne correspondent plus aux sources attendues.
+The pilot needs `crates/osage-sound-analysis` and `crates/osage-geometry`
+including the geometry contract. The script stops if the expected edit
+locations no longer match the source checkout.
 
 ```sh
 python3 scripts/validate.py ../osage --samples 5 --package osage-sound-analysis

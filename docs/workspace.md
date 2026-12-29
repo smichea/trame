@@ -1,18 +1,17 @@
-# Trame 2.1 et les espaces de travail Cargo
+# Cargo workspaces
 
-`daily` peut maintenant suivre toutes les bibliothèques et tous les
-exécutables d’un espace Cargo. Le fichier `trame.workspace` placé à la
-racine peut se limiter à une ligne.
+Trame 2.1 can track every library and binary in a Cargo workspace.
+Create `trame.workspace` at the workspace root. A single line enables
+automatic discovery.
 
 ```text
 @workspace
 ```
 
-Trame lit les membres et les dépendances locales dans `cargo metadata`.
-Chaque nouveau membre apparaît dès le prochain contrôle. Les dépendances
-locales hors de cet ensemble sont refusées. Sur un projet déjà équipé, les
-lignes de contrat restent valables. Voici un exemple avec des entrées
-partagées et un dossier de sortie volumineux.
+Trame reads members and local dependencies from `cargo metadata`. New
+members appear at the next check. Local dependencies outside that set
+are rejected. You can also keep existing numeric contracts, declare
+shared inputs and skip large generated outputs.
 
 ```text
 @workspace
@@ -21,21 +20,21 @@ partagées et un dossier de sortie volumineux.
 geometry view.trame src/contracts.rs
 ```
 
-Les chemins de directives sont relatifs à la racine. Déclarer avec
-`@input` tout fichier ou dossier lu depuis plusieurs paquets ou depuis
-un script de construction hors du paquet. Réserver `@exclude` au
-répertoire `out` directement sous un paquet, exclusivement pour les
-sorties générées. Trame ignore déjà `target`, `.git` et `.trame`.
-Les deux chemins d’un contrat sont relatifs au paquet indiqué. Leur
-vérification reste systématique, même en ciblant un autre paquet.
-Sans `@workspace`, le mode historique décrit dans le
-[guide 2.0](guide-2.0.md) reste disponible.
+Directive paths are relative to the workspace root. Use `@input` for files
+and directories shared across packages or read by external build scripts.
+Reserve `@exclude` for a generated `out` directory directly under a package.
+Trame already skips `target`, `.git` and `.trame`.
 
-## Préparer puis valider
+On a contract line, both paths are relative to the named package. Trame
+checks the contract and its generated Rust even when you select a different
+package. Without `@workspace`, the [contract-only workflow](guide-2.0.md#11-contracts-in-osage)
+remains available.
 
-Utiliser Rust stable et un fichier `Cargo.lock` à jour. Trame utilise
-Cargo en mode `--frozen`. Préparer les dépendances et rendre les outils
-LLVM de la chaîne Rust accessibles avant de mesurer la couverture.
+## Record a baseline
+
+Install the [Trame CLI](guide-2.0.md#setup) and use stable Rust with
+an up-to-date `Cargo.lock`. Trame runs Cargo in `--frozen` mode.
+Fetch dependencies and put the matching LLVM tools on your path.
 
 ```sh
 cargo fetch --locked
@@ -47,15 +46,18 @@ trame daily . status
 trame daily . record
 ```
 
-Enregistrer une référence sur une révision validée. La collecte compile
-les tests des bibliothèques et des exécutables en une invocation Cargo,
-puis lance chaque test actif avec son propre profil LLVM. Les paquets
-sans test unitaire actif passent par `cargo test`. Le catalogue de
-`target/trame/workspace` est remplacé seulement après succès et relecture
-des entrées. Conserver ce dossier dans l’arbre de travail local.
+Record a known-good revision. A single Cargo invocation builds the
+instrumented unit tests for libraries and binaries. Trame then runs
+each active test with a separate LLVM profile. Packages without active
+unit tests go through `cargo test`. Trame replaces the catalog under
+`target/trame/workspace` only after a successful run and a second check
+of the inputs. Keep it local to this worktree.
 
-Après une modification, contrôler la portée, itérer et comparer les
-échecs avec ceux de la suite complète des cibles de test.
+## Check an edit
+
+Replace the example path and package name with your own. Use the plan to
+find downstream consumers. Iterate with `local`, then compare the selected
+tests with all active test targets using `certify`.
 
 ```sh
 trame plan . crates/geometry/src/lib.rs
@@ -64,47 +66,58 @@ trame daily . certify geometry
 trame daily . full geometry
 ```
 
-Chaque commande `daily` accepte une liste facultative de noms de paquets.
-Cette liste est **exacte**. Inclure les consommateurs indiqués par le plan
-ou laisser la liste vide pour couvrir tout l’espace. Un enregistrement
-ciblé conserve les autres références. Les modes ont les effets suivants.
+Each `daily` command accepts an optional **exact** list of package names.
+Include all consumers from the plan or omit the list to cover the
+workspace. A targeted recording preserves the other baselines.
 
-| Mode | Travail effectué |
+| Mode | Behavior |
 | --- | --- |
-| `check` | Inventaire Cargo et vérification des contrats et de leur code Rust généré. |
-| `status` | État, stratégie et compteurs de la dernière référence de chaque paquet. |
-| `record` | Construction de la carte test par test sur la révision de référence. |
-| `local`, `quick` | Réutilisation des paquets inchangés et sélection sur les paquets modifiés ou sans référence. |
-| `certify`, `qualify` | Exécution de la sélection puis de tous les tests actifs du même profil, y compris pour un paquet inchangé. |
-| `full` | Une exécution de tous les tests actifs des cibles de test. |
+| `check` | Enumerate Cargo packages and verify contracts against their generated Rust. |
+| `status` | Show each package's strategy, counters and whether its baseline still matches. |
+| `record` | Collect a per-test coverage map on the reference revision. |
+| `local`, `quick` | Reuse unchanged packages and select tests for changed or unrecorded ones. |
+| `certify`, `qualify` | Run the selection, then all active tests in the same profile, even for an unchanged package. |
+| `full` | Run all active test targets once. |
 
-## Interpréter le résultat
+## Read the report
 
-Le JSON distingue le nombre de membres `workspace` et le nombre examiné
-`count`. Dans `packages`, `strategy` vaut `unrecorded`, `per-test` ou
-`cargo`. Les compteurs de lignes de `coverage` portent sur les fichiers
-vus par l’instrumentation de cette référence. Deux cibles peuvent couvrir
-la même ligne. Les tests ignorés sont comptés séparément.
+The JSON separates the number of workspace members (`workspace`) from
+the number under review (`count`). Each entry in `packages` has a
+`strategy` of `unrecorded`, `per-test` or `cargo`. Line counts under
+`coverage` describe files observed during instrumentation. Multiple
+targets can reach the same line. Ignored tests have a separate count.
 
-Pour chaque paquet exécuté, `tests.selected_run` inclut les tests
-d’intégration actifs. `tests.total` donne la taille de l’ensemble actif.
-Un identifiant comme `bin:demo::tests::read` conserve le type et le nom de
-la cible. `compiled_only` signale une suite vide. En comparaison, `missed`
-indique les échecs vus seulement au second passage et `unstable` ceux vus
-seulement au premier. Tout échec entraîne un code de sortie non nul.
+For a package under test, `tests.selected_run` includes active integration
+tests. `tests.total` counts the active set. Identifiers such as
+`bin:demo::tests::read` include the target kind and name. `compiled_only`
+means no active tests ran. In comparison mode, `missed` lists failures
+seen only in the full run and `unstable` lists failures seen only in the
+first pass. Any failure makes the command exit unsuccessfully.
 
-Une modification de dépendance, de configuration, de signature ou de
-l’ensemble des tests, une référence absente ou un corps sans couverture
-élargit la sélection. Les noms ambigus peuvent ajouter des tests. La
-couverture est une observation d’exécutions antérieures. Conserver les
-contrôles Cargo du projet, en particulier les doctests, les variantes de
-fonctionnalités, les plates-formes et les tests à lanceur personnalisé.
-Les entrées externes non déclarées et l’état des services échappent au
-graphe.
+Changes to dependencies, configuration, signatures or the set of tests
+can expand the selection. Missing references and uncovered bodies also
+trigger a fallback. Ambiguous names can add tests. Coverage describes
+previous executions, so retain the project's Cargo checks for doctests,
+feature combinations, platforms and custom harnesses. Undeclared
+external inputs and service state are outside the graph.
 
-Par défaut, `record` ajoute `-C instrument-coverage` à `RUSTFLAGS`.
-Pour limiter le coût sur un grand espace, `TRAME_COVERAGE_WRAPPER` peut
-désigner un `RUSTC_WORKSPACE_WRAPPER` qui instrumente les compilations
-`--test`. Déclarer ce script avec `@input`. La variable `TRAME_DEP_OPT`
-accepte les niveaux de 0 à 3 pour les dépendances du profil de test.
-Garder les mêmes réglages entre les commandes.
+## Control the build cost
+
+By default, `record` adds `-C instrument-coverage` to `RUSTFLAGS`.
+On a large project, set `TRAME_COVERAGE_WRAPPER` to a
+`RUSTC_WORKSPACE_WRAPPER` that instruments only `--test` compilations.
+List the wrapper under `@input`. Set `TRAME_DEP_OPT` to an optimization
+level from 0 to 3 for test-profile dependencies. Keep these settings
+consistent across runs.
+
+## See it in Osage
+
+The [Osage manifest](https://github.com/smichea/osage/blob/main/trame.workspace)
+combines automatic discovery with geometry and audio contracts. Its
+[wrapper](https://github.com/smichea/osage/blob/main/tools/trame)
+sets up the instrumentation profile. At
+[revision 6041526](https://github.com/smichea/osage/commit/6041526b8d4e59452c96e4535f397b15681d4cbd),
+the recorded workspace contained 62 packages, 80 library and binary test
+harnesses, 1,520 active unit tests and 71 ignored tests. The line map
+covered 83,588 of 129,516 instrumented lines (64.54%), including test and
+generated code. This is separate from the [two-library timing study](validation-2.0.md).

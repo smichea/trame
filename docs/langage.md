@@ -1,16 +1,14 @@
-# Les contrats numériques de Trame 2.0
+# Numeric contracts
 
-Cette page décrit les contrats scalaires. Les
-[applications à blocs](guide-2.0.md#15-programmes-à-blocs) disposent d’une
-syntaxe distincte pour les tableaux, les structures et les génériques.
-Un même programme utilise une seule des deux syntaxes.
+Use a contract to express a calculation over named, constrained numeric
+types. [Block programs](guide-2.0.md#15-block-programs) have separate
+syntax for arrays, structures and generics. Use one syntax per program.
 
-Le compilateur traduit les contrats en Rust ou produit des objets natifs
-pour les fonctions pures grâce à Cranelift. L’export LLVM reste disponible
-avec `emit`. Chaque déclaration tient sur une ligne. Le caractère `#`
-ouvre un commentaire. Les références ne peuvent viser que des déclarations
-antérieures. Le compilateur refuse les références
-inconnues, les noms en double et les expressions qu'il ne peut pas justifier.
+Trame translates contracts into Rust and can compile pure functions to
+native objects with Cranelift. `emit` also exports LLVM IR. Write one
+declaration per line. A `#` starts a comment. A name can refer only to
+earlier declarations. The compiler rejects unknown references, duplicate
+names and expressions whose safety it cannot establish.
 
 ```text
 type PixelTarget = finite(0)
@@ -23,25 +21,26 @@ reject PixelTarget inf
 reject PixelTarget nan
 ```
 
-## Valeurs et vérifications
+## Values and checks
 
-Chaque type est nominal. Deux types de même domaine restent distincts.
-Le domaine porte sur la valeur `f64` après arrondi, y compris les zéros
-signés. La borne inférieure doit être finie et positive ou nulle.
+Each type is nominal. Two types with identical domains are still distinct.
+The domain applies to the rounded `f64` value, including signed zeros.
+The lower bound must be finite and nonnegative.
 
-| Notation | Domaine |
+| Syntax | Domain |
 | --- | --- |
-| `finite(m)` | Valeurs finies supérieures ou égales à `m` |
-| `finite(m, M)` | Valeurs finies dans l’intervalle fermé de `m` à `M` |
-| `extended(m)` | Même domaine avec l'infini positif |
+| `finite(m)` | Finite values greater than or equal to `m` |
+| `finite(m, M)` | Finite values in the closed interval from `m` to `M` |
+| `extended(m)` | The lower-bounded domain including positive infinity |
 
-`nan` et `-inf` sont exclus des deux. Une constante hors domaine ou un
-exemple contradictoire empêche la génération. `accept` et `reject` génèrent
-aussi des assertions Rust pour confronter la traduction au contrat.
-Les entrées dynamiques passent par `Type::new(f64) -> Option<Type>`.
-`get()` renvoie la valeur vérifiée. Le champ est privé au module généré.
+All domains exclude `nan` and `-inf`. An out-of-range constant or a
+contradictory example stops code generation. `accept` and `reject` also
+produce Rust assertions that check the translation against the contract.
+Dynamic inputs pass through `Type::new(f64) -> Option<Type>`.
+`get()` returns the checked value. The field is private to the generated
+module.
 
-## Calcul et contrats de fonction
+## Arithmetic and function contracts
 
 ```text
 type Pixels = finite(0, 8192) unit pixel
@@ -55,21 +54,20 @@ case retained(12, 4) = 3
 case guarded(12, 0) = none
 ```
 
-Les bornes de `finite(m, M)` sont inclusives, finies et ordonnées.
-`unit pixel` étiquette les grandeurs. Une somme ou une différence exige
-des unités compatibles. On peut déclarer une plage de sortie différente
-dans la même unité. Pour un produit ou une division ordinaire, l’opérande
-de droite doit être sans unité. La sortie conserve l’unité de gauche. En l’absence
-d’unité, le résultat garde le type nominal de gauche et les deux opérandes
-d’une addition ou d’une soustraction doivent avoir le même type.
-Il n’y a aucune conversion d’unités implicite.
+The bounds in `finite(m, M)` are inclusive, finite and ordered. A label
+such as `unit pixel` attaches a unit to a quantity. Addition and
+subtraction require compatible units. You can declare a different output
+range in the same unit. For ordinary multiplication and division, the
+right operand must be dimensionless. The result retains the left unit.
+Without units, the result keeps the left nominal type. Both arguments
+to addition and subtraction must then share a type. Unit conversion is
+never implicit.
 
-La division par un taux suit une règle supplémentaire. Si les unités
-d’entrée sont `N` et `N_per_D`, le résultat peut être déclaré dans
-l’unité `D`. Ni `N` ni `D` ne peuvent eux-mêmes contenir `_per_`.
-Dans [la bibliothèque standard](../std/units.trame), `elapsed(120, 60)`
-convertit 120 images à 60 images par seconde en 2 secondes. Le minimum
-du taux exclut la division par zéro.
+Division by a rate has an additional rule. Given units `N` and `N_per_D`,
+the result may use `D`. Neither `N` nor `D` may contain `_per_`.
+In the [standard library](../std/units.trame), `elapsed(120, 60)` converts
+120 frames at 60 frames per second to 2 seconds. The rate's minimum
+excludes division by zero.
 
 ```text
 use "std:units"
@@ -77,72 +75,66 @@ case elapsed(24000, 48000) = 0.5
 reject FrameRate 0
 ```
 
-Une fonction peut retourner un paramètre, une constante ou le résultat
-d’un appel à une fonction antérieure. Les types des arguments doivent
-correspondre exactement. Pour les expressions binaires `+`, `-`, `*`,
-`/`, le compilateur calcule un intervalle à partir des valeurs extrêmes
-des deux paramètres. Il exige des domaines finis, un diviseur strictement
-positif et des résultats extrêmes finis dans le domaine cible. Les
-opérations sur les entrées positives ou nulles sont monotones dans chaque
-argument, en tenant compte du sens de variation. Pour `a - b`, le minimum
-est ainsi obtenu avec le minimum de `a` et le maximum de `b`. Une preuve
-qui dépend de corrélations entre paramètres peut être refusée.
+A function can return a parameter, a constant or the result of calling
+an earlier function. Argument types must match exactly. For `+`, `-`, `*`
+and `/`, the compiler derives an interval from the endpoints of both
+parameters. It requires finite input domains, a strictly positive divisor
+and finite extreme results within the output domain. On nonnegative
+inputs each operation is monotone in each argument, accounting for its
+direction. For example, the minimum of `a - b` uses the smallest `a`
+and largest `b`. Proofs relying on correlations can be rejected.
 
-Une clause `requires param >= n` ou `requires param <= n` restreint le
-domaine avant la preuve. À l’exécution, une précondition non respectée
-renvoie `none`. Une clause `ensures result >= n` ou `ensures result <= n`
-doit être démontrée pour toutes les sorties présentes. Plusieurs clauses
-peuvent se suivre. Placer toutes les préconditions avant les postconditions.
-On peut aussi comparer deux paramètres de même type nominal ou borner le
-résultat par un paramètre. Voir les [preuves de relations](guide.md#06-prouver-des-relations-entre-arguments).
-Une fonction qui peut échouer renvoie `Option<T>` en Rust. Cette propriété
-est transmise aux appels.
+`requires param >= n` or `requires param <= n` narrows an input before
+the proof. A failed runtime precondition returns `none`. The compiler
+must prove `ensures result >= n` or `ensures result <= n` for every
+present result. Place all preconditions before postconditions. Several
+clauses can appear in sequence. You can compare two parameters of the
+same nominal type or bound a result by a parameter. See
+[relational proofs](guide.md#06-relations-between-arguments).
+A function that can fail returns `Option<T>` in generated Rust. This
+property propagates through calls.
 
-`-> _` infère le type de la valeur renvoyée, de la fonction appelée ou
-de l’opérande gauche. Une lecture d’environnement directe exige un type
-explicite. `struct` et `enum` génèrent des types Rust copiables, avec
-champs publics et variantes sans charge utile. Les contrats de cette forme
-portent sur des scalaires. La syntaxe pure exclut les références
-mutables, les allocations explicites et la récursion. Les règles
-d’emprunt des programmes hôtes restent celles de Rust.
+`-> _` infers the type of the returned value, called function or left
+operand. Direct environment reads require an explicit type. `struct`
+and `enum` generate copyable Rust types with public fields and payload-free
+variants. The contract operations themselves are scalar. Pure expressions
+exclude mutable references, explicit allocation and recursion. Rust's
+borrowing rules still apply in the host program.
 
-## Cas de test et rejeu
+## Test cases and replay
 
 ```sh
 t=target/release/trame
 f=examples/geometry.trame
 mkdir -p .trame
-$t verify "$f" .trame/cas-v1.json
+$t verify "$f" .trame/cases-v1.json
 $t mutate "$f"
-$t replay "$f" .trame/cas-v1.json
+$t replay "$f" .trame/cases-v1.json
 ```
 
-Les déclarations `accept` et `reject` sont vérifiées dès la compilation.
-`case` vérifie les types des entrées et de la valeur attendue. La
-comparaison effective du résultat a lieu dès la compilation, lors des
-vérifications et dans les tests Rust générés. Les zéros signés restent distingués pour les résultats
-de fonction. `verify` explore les bornes, leurs voisins représentables,
-les valeurs non finies et les préconditions. Il fait varier un paramètre à
-la fois et compte les deux issues des prédicats effectivement évalués,
-avec court-circuit. Les lectures d’environnement sont signalées et
-exclues du rejeu. Les observations sont écrites en JSON réutilisable.
-Un fichier de rejeu sert à repérer un changement de comportement. Il
-peut conserver un ancien défaut et doit être relu avant adoption.
+The compiler checks `accept` and `reject` during compilation. `case`
+checks input and expected types and compares the result during compilation,
+verification and generated Rust tests. Function results distinguish signed
+zeros.
 
-`mutate` rend strictes les bornes inclusives, autorise l’infini quand
-la finitude constitue son seul obstacle et substitue chacun des trois
-autres opérateurs à un calcul binaire. Les mutations s’exécutent dans
-l’interpréteur. Pour les opérations, il faut violer un contrat ou une
-assertion écrite pour détecter le mutant. Une simple différence avec
-une ancienne observation automatique ne suffit pas. Pour les domaines,
-les sondes générées confrontent le prédicat modifié à la définition
-déclarée. `example` indique si une assertion explicite le détecte.
-Les survivants sont listés et ne font pas échouer la commande. Il
-peut s’agir de mutations équivalentes. Ce score ne porte pas sur le
-code Rust de l’utilisateur.
+`verify` exercises bounds, neighboring representable values, nonfinite
+values and preconditions. It varies one argument at a time and counts both
+outcomes of predicates actually evaluated, accounting for short-circuiting.
+It reports environment reads and excludes them from replay. The JSON
+observations capture behavior changes. Review them before adoption, since
+a previous result can itself be wrong.
 
+`mutate` makes inclusive bounds strict, allows infinity where finiteness
+is its only obstacle and tries each alternative arithmetic operator.
+Mutations run in the interpreter. An arithmetic mutant is detected by
+violating a contract or a written assertion. An old automatic observation
+alone cannot kill it. For domains, generated probes compare the altered
+predicate with the declared domain. `example` indicates whether an explicit
+assertion catches it. The command lists survivors without failing the run.
+Some mutations are equivalent. This score concerns the contract, outside
+the user's Rust code.
 
-## Effet de lecture
+## Environment reads
 
 ```text
 type Pixels = finite(0)
@@ -150,27 +142,25 @@ fn read_pixels() -> Pixels ! env = env(TRAME_PIXELS)
 fn target() -> Pixels ! env = read_pixels()
 ```
 
-La lecture impose l'effet `! env`, propagé aux appelants. Une fonction
-qui omet cet effet ou le déclare inutilement est refusée. Le code Rust
-généré renvoie `None` si la variable manque, si elle n'est pas numérique
-ou si sa valeur sort du domaine. Le compilateur ne lit pas la variable.
+An environment read requires the `! env` effect, which propagates to
+callers. Omitting a required effect or declaring an unused one fails
+compilation. Generated Rust returns `None` for a missing variable, invalid
+number or value outside the domain. The compiler never reads the variable.
 
-La notation `! auto` infère l’effet et `! pure` impose la pureté.
-L’absence d’annotation impose aussi la pureté. Pour exécuter une lecture,
-utiliser par exemple la commande suivante.
+`! auto` infers the effect. `! pure` and an omitted annotation both require
+purity. To allow an environment read explicitly, run the following command.
 
 ```sh
 TRAME_PIXELS=4 target/release/trame run examples/settings.trame target --allow-env
 ```
 
-Les types et noms de variables d'environnement commencent par une
-majuscule, les fonctions et paramètres par une minuscule. Les constantes
-emploient des majuscules. Utiliser les lettres ASCII, les chiffres et
-le soulignement. Les types des contrats numériques sont monomorphes. La récursion, les
-expressions imbriquées et les effets arbitraires de bibliothèques Rust
-sont hors du langage de contrats.
+Type and environment variable names start with an uppercase letter.
+Function and parameter names start with a lowercase letter. Constants
+use uppercase letters. Use ASCII letters, digits and underscores. Numeric
+contract types are monomorphic. Recursion, nested expressions and arbitrary
+Rust library effects are outside the contract language.
 
-## Compilation
+## Generate and check Rust
 
 ```sh
 mkdir -p .trame
@@ -180,16 +170,17 @@ rustc --edition 2024 --test .trame/settings.rs -o .trame/settings-test
 target/release/trame check examples/settings.trame .trame/settings.rs
 ```
 
-Pour actualiser le module d'Osage depuis Trame, générer un fichier
-temporaire puis le déplacer uniquement si la traduction réussit.
+To update the Osage geometry module, write to a temporary file and move it
+into place only if translation succeeds. Run this from the Trame repository.
 
 ```sh
+mkdir -p .trame
 d=../osage/crates/osage-geometry
 target/release/trame compile "$d/view.trame" > .trame/contracts.rs &&
   mv .trame/contracts.rs "$d/src/contracts.rs"
 target/release/trame check "$d/view.trame" "$d/src/contracts.rs"
 ```
 
-`check` peut aussi valider la source seule. Comparer les deux fichiers
-détecte une traduction périmée. Osage conserve le Rust généré pour que
-le compilateur Trame ne soit pas nécessaire à chaque compilation.
+`check` also accepts just the source. Passing the second file detects
+stale generated code. Osage commits that Rust code so that a normal
+build does not require the Trame compiler.

@@ -1,0 +1,3 @@
+[workspace]
+members = ["rates", "checkout", "labels"]
+resolver = "3"

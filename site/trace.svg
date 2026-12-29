@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 526" fill="none">
+<title>How an edit reaches two tests</title>
+<desc>One changed function affects the rates and checkout packages. Two of five tests are selected.</desc>
+<defs>
+  <linearGradient id="glass" x2="1" y2="1">
+    <stop stop-color="#f8fbff" stop-opacity=".92"/><stop offset="1" stop-color="#dbe4ff" stop-opacity=".66"/>
+  </linearGradient>
+  <linearGradient id="top" x1="0" x2="1" y1="0" y2=".6">
+    <stop stop-color="#788cff"/><stop offset=".65" stop-color="#3d52ff"/><stop offset="1" stop-color="#273af8"/>
+  </linearGradient>
+  <linearGradient id="wall">
+    <stop stop-color="#2736e0"/><stop offset=".5" stop-color="#354cfb"/><stop offset=".501" stop-color="#1725bd"/><stop offset="1" stop-color="#2334ce"/>
+  </linearGradient>
+  <linearGradient id="edge">
+    <stop stop-color="#b5c5ee"/><stop offset=".5" stop-color="#d0dcfc"/><stop offset=".51" stop-color="#9aadef"/><stop offset="1" stop-color="#b4c3f6"/>
+  </linearGradient>
+  <pattern id="grid" patternUnits="userSpaceOnUse" width="70" height="35">
+    <path d="m0 0 70 35M0 35 70 0" stroke="#9fadce" stroke-width=".7"/>
+    <path d="m0 0h1m34 17.5h1" stroke="#8291c3" stroke-width="2" stroke-linecap="round"/>
+  </pattern>
+  <radialGradient id="glow"><stop stop-color="#fff"/><stop offset=".63" stop-color="#fff" stop-opacity=".69"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+  <mask id="fade"><ellipse cx="288" cy="271" rx="325" ry="260" fill="url(#glow)"/></mask>
+  <filter id="blur" x="-.5" y="-.6" width="2" height="2.6"><feGaussianBlur stdDeviation="13"/></filter>
+  <filter id="soft" x="-.5" y="-.6" width="2" height="2.6"><feGaussianBlur stdDeviation="4"/></filter>
+  <path id="tile" d="M-78-5 -12-38Q0-44 12-38L78-5Q88 0 78 5L12 38Q0 44-12 38L-78 5Q-88 0-78-5Z"/>
+  <path id="side" d="M-83 0v15q0 3 5 5l66 33q12 6 24 0l66-33q5-2 5-5V0Z"/>
+  <g id="blue">
+    <use href="#tile" y="23" fill="#3445e6" opacity=".34" filter="url(#soft)"/>
+    <use href="#side" fill="url(#wall)" stroke="#2236c9" stroke-width="1.1"/>
+    <use href="#tile" fill="url(#top)" stroke="#2235e8" stroke-width="1.2"/>
+    <path d="M-79 4 -12 38Q0 44 12 38L79 4" stroke="#afbaff" stroke-width="1.7"/>
+  </g>
+  <g id="white">
+    <use href="#tile" y="19" fill="#8193bf" opacity=".25" filter="url(#soft)"/>
+    <use href="#side" fill="url(#edge)" stroke="#879bd6" stroke-width="1.3"/>
+    <use href="#tile" fill="#f3f6ff" stroke="#95a7d6" stroke-width="1.6"/>
+    <path d="m-23 0 23-11 23 11-23 11z" stroke="#a9b5df" stroke-width="4"/>
+  </g>
+  <g id="pkg" stroke-linejoin="round" stroke-width="3.1">
+    <path d="m-30-1 30-15 30 15L0 14zM-30-1v6L0 20 30 5v-6M0 14v6M-15-8 15 7" />
+  </g>
+  <g id="pass">
+    <use href="#blue"/>
+    <path d="m-25 0 18 10L26-9" stroke="#fff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g id="plate">
+    <path d="M-228 0v8q0 3 6 6L-14 118q14 7 28 0L222 14q6-3 6-6V0" fill="#d5ddf9" stroke="#9baeee"/>
+    <path d="M-222-6 -14-110q14-7 28 0L222-6q12 6 0 12L14 110q-14 7-28 0L-222 6q-12-6 0-12Z" stroke="#99aff2" fill="url(#glass)" stroke-width="1.4"/>
+    <path d="m-200 0 200-100L200 0 0 100zM-100-50 100 50m-200 0L100-50M-150-25 50 75m-100 0 200-100M-150 25 50-75m-100 0 200 100" stroke="#b6c8f7" stroke-width=".9"/>
+  </g>
+</defs>
+<path fill="url(#grid)" mask="url(#fade)" opacity=".55" d="M0 0h620v526H0z"/>
+<g stroke-linecap="round" stroke-linejoin="round">
+  <path d="m55 389 225-111 224 111-224 111Z" fill="#7288de" opacity=".26" filter="url(#blur)"/>
+  <use href="#plate" x="280" y="369"/>
+  <g stroke="#96a9dc" stroke-dasharray="4 5" stroke-width="1.5">
+    <path d="M52 220v150m456-150v150M280 330v148M148 219v107l49 26v43m0-43 83 42v41m132-216v126"/>
+  </g>
+  <g stroke="#384fff" stroke-width="3.3">
+    <path d="M148 222v78q0 8-8 12l-14 7q-8 4-8 12v23M280 274v49q0 7 9 12l63 32q8 4 8 13v14"/>
+  </g>
+  <g fill="#fff" stroke="#3a53ff" stroke-width="3"><circle cx="148" cy="293" r="5"/><circle cx="319" cy="350" r="5"/></g>
+  <use href="#pass" transform="translate(118 350) scale(.52)"/>
+  <use href="#white" transform="translate(199 391) scale(.52)"/>
+  <use href="#white" transform="translate(280 432) scale(.52)"/>
+  <use href="#pass" transform="translate(361 391) scale(.52)"/>
+  <use href="#white" transform="translate(442 350) scale(.52)"/>
+  <use href="#plate" x="280" y="211"/>
+  <path d="M148 201 280 267 412 201" stroke="white" stroke-width="9"/>
+  <path d="M148 201 280 267" stroke="#354cff" stroke-width="4"/>
+  <path d="M280 267 412 201" stroke="#94a7dc" stroke-dasharray="5 6" stroke-width="2.5"/>
+  <g transform="translate(150 188) scale(.75)">
+    <use href="#blue"/><use href="#pkg" stroke="#fff"/>
+  </g>
+  <g transform="translate(410 188) scale(.75)">
+    <use href="#white"/><use href="#pkg" fill="#f4f6ff" stroke="#95a6d9"/>
+  </g>
+  <g transform="translate(280 255) scale(.75)">
+    <use href="#blue"/><use href="#pkg" stroke="#fff"/>
+  </g>
+  <path d="M280 90v15q0 10-9 14l-111 55" stroke="#f1f3ff" stroke-width="9"/>
+  <path d="M280 90v15q0 10-9 14l-111 55" stroke="#354cff" stroke-width="3.5"/>
+  <circle cx="160" cy="174" r="6" stroke="#354cff" stroke-width="3" fill="white"/>
+  <path d="M280 112v122m-93-156v80M373 77v81" stroke="#8da2e5" stroke-width="1.4" stroke-dasharray="4 5"/>
+  <use href="#tile" transform="translate(280 143) scale(1.16)" filter="url(#blur)" fill="#2842f7" opacity=".2"/>
+  <g transform="translate(280 66) scale(1.15)">
+    <use href="#blue"/>
+    <g transform="matrix(.95 .475 -.95 .475 0 0)" stroke="#fff" stroke-width="5.6" fill="none">
+      <path d="m-14-11-12 11 12 11M14-11 26 0 14 11M4-17-4 17"/>
+    </g>
+  </g>
+  <g stroke="#8394c4" stroke-width="1.1">
+    <path d="M365 61 410 39h49M440 232l32 16h34M403 407l44 22h42"/>
+  </g>
+  <g fill="#354cff"><circle cx="365" cy="61" r="3.2"/><circle cx="440" cy="232" r="3.2"/><circle cx="403" cy="407" r="3.2"/></g>
+  <g fill="#2f3c68" font-family="ui-monospace, monospace" font-size="12" font-weight="600" letter-spacing="1.1">
+    <text x="468" y="43">01 EDIT</text>
+    <text x="515" y="252">02 GRAPH</text>
+    <text x="498" y="433">03 TESTS</text>
+  </g>
+</g>
+</svg>

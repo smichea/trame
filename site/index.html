@@ -1,0 +1,94 @@
+<main id="main">
+  <div class="intro">
+    <div class="wrap hero">
+      <div>
+        <a class="release" href="https://github.com/smichea/trame/releases/tag/v2.1.0">
+          <b>v2.1.0</b> Cargo workspace support <span aria-hidden="true">↗</span>
+        </a>
+        <h1>Change code.<br><span>Trace the impact.</span></h1>
+        <p>Trame is a programming language for checked calculations and native apps. Its Rust tools trace dependencies to find the tests your edit can affect.</p>
+        <div class="actions">
+          <a class="button" href="docs/">Get started <span aria-hidden="true">→</span></a>
+          <a class="button subtle" href="#demo">Explore the demo <span aria-hidden="true">↓</span></a>
+        </div>
+      </div>
+      <img class="trace" src="trace.svg" width="620" height="526"
+           alt="A change to postage affects two of three packages and reaches two of five tests.">
+    </div>
+  </div>
+  <section class="wrap section" id="demo">
+    <div class="line">
+      <div>
+        <div class="eyebrow">Rust demo</div>
+        <h2>Which tests should run?</h2>
+      </div>
+      <a class="more" href="docs/parcel/">Run this example locally <span aria-hidden="true">→</span></a>
+    </div>
+    <p>A 500 g parcel ships at the lower rate. Compare two edits to that rule in a three-package Cargo workspace.</p>
+    <div class="console">
+      <div class="controls">
+        <div class="choices" role="group" aria-label="Compare recorded edits" hidden>
+          <button type="button" aria-pressed="true" data-bug="false">Equivalent edit</button>
+          <button type="button" aria-pressed="false" data-bug="true">Boundary bug</button>
+        </div>
+        <span class="caption">Recorded runs</span>
+      </div>
+      <div class="playback" aria-live="polite" aria-atomic="true">
+        <div class="editor">
+          <div class="bar">rates/src/lib.rs</div>
+          <pre><code><span><i>pub fn</i> <b>postage</b>(grams: <em>u32</em>) -&gt; <em>u32</em> {</span>
+<span class="old">    if grams &lt;= 500 { 390 } else { 650 }</span>
+<span class="new">    if grams &lt; <strong id="grams">501</strong> { 390 } else { 650 }</span>
+<span>}</span></code></pre>
+        </div>
+        <div class="results">
+          <div class="bar">2 of 5 tests selected</div>
+          <div class="test"><code>rates::weight_boundary</code><strong>Pass</strong></div>
+          <div class="test"><code>checkout::order_total</code><strong>Pass</strong></div>
+          <div class="outcome">Full suite <span id="failures">0 failures</span> · 0 missed</div>
+        </div>
+      </div>
+    </div>
+    <p id="explain">For whole grams, both rules charge 390 cents at 500 g. The two selected tests pass, as do all five in the reference run.</p>
+    <noscript><p>Changing the limit to <code>grams &lt; 500</code> instead raises the fee to 650 cents. Both selected tests fail.</p></noscript>
+  </section>
+  <section class="band">
+    <div class="wrap section">
+      <div class="eyebrow">Inside Trame</div>
+      <h2>Start with Rust or write in Trame.</h2>
+      <div class="features">
+        <div>
+          <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="12" width="8" height="8" rx="2"/><rect x="21" y="3" width="8" height="8" rx="2"/><rect x="21" y="21" width="8" height="8" rx="2"/><path d="M11 16h3q2 0 2-2v-5q0-2 2-2h3M14 16q2 0 2 2v5q0 2 2 2h3"/></svg>
+          <h3>Map a Rust workspace</h3>
+          <p>Record which lines each test reaches. After an edit, inspect the affected packages and compare the selection with the full active suite.</p>
+          <a class="more" href="docs/workspace/">Connect Cargo →</a>
+        </div>
+        <div>
+          <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M9 4H4v24h5M23 4h5v24h-5M10 16l4 4 8-9"/></svg>
+          <h3>Check numeric contracts</h3>
+          <p>Give values units and ranges. State what a function requires and guarantees. See how the compiler checks a subtraction against a budget.</p>
+          <a class="more" href="docs/language/">Explore the language →</a>
+        </div>
+        <div>
+          <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="6" y="6" width="20" height="20" rx="4"/><path d="M12 2v4m8-4v4m-8 20v4m8-4v4M2 12h4m-4 8h4m20-8h4m-4 8h4M12 12h8v8h-8z"/></svg>
+          <h3>Build a native app</h3>
+          <p>Compile with Cranelift and reuse unchanged function objects. Try Cadence, a command-line app written in Trame that turns CSV timings into a report.</p>
+          <a class="more" href="docs/guide/#20-run-cadence">Build Cadence →</a>
+        </div>
+      </div>
+    </div>
+  </section>
+  <section class="wrap section" id="benchmarks">
+    <div class="eyebrow">Benchmarks · Trame 2.0</div>
+    <h2>How long from edit to result?</h2>
+    <p>Median wall time for nine edits per strategy in two isolated Osage libraries, including compilation. Each row has its own scale.</p>
+    <div class="chart">
+      @TIMINGS@
+    </div>
+    <p>With warm caches, the sum of the two medians fell by <strong>@SAVED@%</strong>. Most of the gain came from audio. The experiment combined a resident server, a lighter build profile and test selection. Results vary by project.</p>
+    <div class="actions">
+      <a class="more" href="docs/measurements/">See the method and limits →</a>
+      <a class="more" href="data/editions-osage-2.0.csv" download>Download the CSV ↓</a>
+    </div>
+  </section>
+</main>

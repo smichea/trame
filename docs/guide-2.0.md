@@ -1,11 +1,12 @@
-# Guide pratique de Trame 2.0
+# Practical guide to Trame
 
-Pour un premier essai, lancer [Cadence](#20-utiliser-cadence). Pour brancher
-Trame sur un workspace Rust, commencer par les
-[contrats quotidiens](#11-contrats-quotidiens-dans-osage). Les exemples
-ci-dessous partent de la racine du dépôt Trame, sous Linux x86-64.
+Start with [Cadence](#20-run-cadence) to try a command-line application.
+For Rust, follow the [2.1 workspace guide](workspace.md) or use the
+contract-only setup below. The numbered sections follow the releases
+that introduced each feature. Run examples from the Trame repository
+root on Linux x86-64.
 
-## Préparer le poste
+## Setup
 
 ```sh
 cargo build --locked --release
@@ -14,22 +15,22 @@ $t --version
 $t doctor
 ```
 
-Rust stable et Cargo construisent le compilateur et sa bibliothèque
-d’exécution. `doctor` indique les outils disponibles dans le `PATH` et
-les options compilées. Pour installer la commande `trame` dans le
-répertoire Cargo de l’utilisateur, exécuter `cargo install --locked --path .`.
+Stable Rust and Cargo build the compiler and its runtime. `doctor` reports
+the tools on your path and the features compiled into the binary.
+Run `cargo install --locked --path .` to install `trame` in your Cargo bin
+directory.
 
-| Usage | Prérequis supplémentaires |
+| Task | Additional tools |
 | --- | --- |
-| Construire un exécutable Trame | `gcc` et `ld` pour la liaison, bibliothèques C de l’hôte |
-| Lier avec `--static` | Archives statiques des bibliothèques système |
-| Exporter une bibliothèque Rust et C | `ar` |
-| Mesurer la couverture Rust | `llvm-cov` et `llvm-profdata` compatibles avec `rustc -vV` |
-| Éditer avec `trame edit` | Neovim, testé avec la version 0.12.6 |
-| Exécuter un calcul sur GPU | Option Cargo `--features gpu` et pilote Vulkan |
+| Build a native program | `gcc`, `ld` and the host C libraries |
+| Link with `--static` | Static system library archives |
+| Export Rust and C bindings | `ar` |
+| Collect Rust coverage | `llvm-cov` and `llvm-profdata` matching `rustc -vV` |
+| Edit with `trame edit` | Neovim, tested with 0.12.6 |
+| Run a GPU kernel | Cargo feature `--features gpu` and a Vulkan driver |
 
-Avec rustup, utiliser les outils de couverture de la chaîne active en
-les plaçant en tête du `PATH` dans le terminal courant.
+With rustup, put the active toolchain's coverage tools first on the path
+for this terminal.
 
 ```sh
 rustup component add llvm-tools-preview
@@ -37,27 +38,27 @@ host=$(rustc -vV | sed -n 's/^host: //p')
 export PATH="$(rustc --print sysroot)/lib/rustlib/$host/bin:$PATH"
 ```
 
-Exécuter les programmes et suites de tests de projets de confiance.
-Les applications peuvent lire et écrire des fichiers.
+Run tests and applications only from trusted projects. Applications can
+read and write files.
 
-## 1.1 Contrats quotidiens dans Osage
+## 1.1 Contracts in Osage
 
-Le fichier `trame.workspace` à la racine du workspace associe chaque
-bibliothèque Cargo à un contrat numérique et au Rust généré.
-Les deux chemins sont relatifs au dossier du paquet. Voici le contenu
-utile de la configuration locale d’Osage.
+A contract-only `trame.workspace` at the workspace root pairs each
+Cargo library with a numeric contract and a generated Rust module.
+Both paths are relative to the package. These are the two contract
+entries used by Osage.
 
 ```text
 osage-geometry view.trame src/contracts.rs
 osage-sound-analysis duration.trame src/duration.rs
 ```
 
-Les sources générées restent utilisables par Cargo sans installer Trame.
-La commande `check` vérifie les assertions et compare les fichiers Rust à
-la traduction attendue après résolution des imports. Une divergence
-interrompt la validation.
-Avec une copie voisine d’Osage contenant ces fichiers et les dépendances
-Cargo déjà disponibles, enregistrer une révision saine.
+Cargo can build the checked-in Rust without Trame. `check` verifies the
+assertions, resolves imports and compares the generated Rust byte for
+byte with the expected translation. A mismatch stops validation.
+
+With a sibling Osage checkout and cached dependencies, check a known-good
+revision and record a baseline.
 
 ```sh
 t=target/release/trame
@@ -65,71 +66,76 @@ $t daily ../osage check
 $t daily ../osage record
 ```
 
-Les références sous `target/trame/<paquet>.json` dans Osage contiennent
-les empreintes, le graphe Rust et la couverture par test. Après une édition
-de code Rust, exécuter les deux étapes suivantes.
+The current Osage manifest also includes `@workspace`. That makes these
+commands cover all members. For the project's own instrumentation settings,
+run `tools/trame check` and `tools/trame record` from Osage instead.
+Set `TRAME_EXE` to select a binary. Use the same entry point for each step.
+
+In a contract-only project, `target/trame/<package>.json` stores the
+fingerprints, Rust graph and coverage for each library. The workspace
+mode uses `target/trame/workspace`. After editing Rust, validate the change.
 
 ```sh
 target/release/trame daily ../osage local
 target/release/trame daily ../osage certify
 ```
 
-Dans la copie d’Osage équipée du script `tools/trame`, les raccourcis
-équivalents depuis sa racine sont `tools/trame local` et
-`tools/trame certify`. La variable `TRAME_EXE` choisit le binaire.
+The Osage wrapper equivalents are `tools/trame local` and
+`tools/trame certify`.
 
-## 1.2 Sélection des tests après édition
+## 1.2 Select tests after an edit
 
-Chaque mode de `daily` commence par contrôler les contrats.
-`quick` et `local` sautent les bibliothèques inchangées depuis `record`.
-Dans ce cas, le rapport indique `unchanged: true` et zéro test exécuté.
+Every `daily` mode checks the contracts first. `quick` and `local` skip
+unchanged libraries. The report then shows `unchanged: true` and zero
+tests run. The table describes the **contract-only** mode. In
+[workspace mode](workspace.md#check-an-edit), both sides of a comparison
+use the same Cargo profile and include active integration tests.
 
-| Mode | Travail demandé sur chaque bibliothèque |
+| Mode | Work per library |
 | --- | --- |
-| `quick` | Lancer les tests sélectionnés avec le profil de test habituel |
-| `qualify` | Comparer les échecs de cette sélection avec ceux de la suite Cargo |
-| `local` | Employer un profil incrémental allégé pour les petites sélections |
-| `certify` | Comparer les échecs du parcours local avec ceux de la suite Cargo habituelle |
-| `full` | Exécuter tous les tests unitaires actifs, même sans référence enregistrée |
+| `quick` | Run the selected tests with the usual test profile. |
+| `qualify` | Compare their failures with those of the Cargo library suite. |
+| `local` | Use a lightweight incremental profile for small selections. |
+| `certify` | Compare the local run with the regular Cargo library suite. |
+| `full` | Run all active library unit tests, even without a saved reference. |
 
-Le profil local du paquet utilise `opt-level=0`, `debug=0` et
-`incremental=true` dans `target/trame/local`. Les contrôles de dépassement
-d’entiers conservent leur configuration. Si la sélection est vide, si son
-coût estimé atteint 75 % du total ou si l’analyse requiert un repli,
-`local` exécute la suite de la bibliothèque avec le profil Cargo habituel.
-Un changement de signature, de dépendance ou du fichier `Cargo.lock`
-peut déclencher ce repli.
+The local profile uses `opt-level=0`, `debug=0` and `incremental=true`
+in `target/trame/local`. Integer overflow checks retain their settings.
+An empty selection, a predicted cost of at least 75% of the full suite,
+or an analysis fallback triggers the regular library suite. A signature,
+dependency or `Cargo.lock` change can trigger this fallback.
 
-Pour enchaîner des modifications dans une même bibliothèque, garder
-`test-server` ouvert. Il reçoit une requête JSON par ligne. On peut
-réutiliser la référence de `daily record`.
+For repeated edits in one library, keep `test-server` running. It accepts
+one JSON request per line. Use a single-library snapshot made by `record`
+or by the contract-only `daily record`.
 
 ```sh
 t=target/release/trame
-ref=../osage/target/trame/osage-geometry.json
+mkdir -p .trame
+ref=.trame/geometry.json
+$t record ../osage osage-geometry "$ref"
 $t test-server ../osage "$ref" <<'REQUESTS'
 {"id":1,"op":"local"}
 {"id":2,"op":"certify"}
 REQUESTS
 ```
 
-Contrôler `ok` dans chaque réponse. `reused` indique le réemploi de
-l’exécutable de test. Chaque demande relance les tests retenus.
-`missed` identifie les échecs manqués, `unstable` les échecs observés
-uniquement dans la sélection. Examiner tout écart avant de refaire
-`record`. Garder les tests d’intégration, de documentation et des
-paquets consommateurs en CI. Les [mesures 2.0](validation-2.0.md)
-portent sur des éditions de corps de fonctions connues avec le serveur
-résident, compilation comprise. Elles ne prédisent pas le délai d’un
-nouveau projet ou d’une compilation à froid.
+Check `ok` on every response. `reused` refers to the test executable.
+Each request runs the selected tests again. `missed` lists failures only
+seen by the reference run. `unstable` lists failures only seen in the
+selection. Investigate discrepancies before recording again.
 
-## 1.3 Modules et objets partagés
+Keep integration, documentation and downstream tests in CI. The
+[2.0 measurements](validation-2.0.md) cover known function-body edits
+with the resident server and include compilation. A new project or
+cold build can behave very differently.
 
-Une directive `use "metrics.trame"` sur sa propre ligne importe un fichier
-relatif au module courant. Tous les chemins résolus doivent rester dans
-le dossier de l’entrée ou ses sous-dossiers. Trame charge les dépendances
-avant leurs utilisateurs, déduplique les chemins canoniques et refuse les
-cycles. Les noms partagent une portée globale.
+## 1.3 Modules and shared objects
+
+A line such as `use "metrics.trame"` imports a file relative to its
+importer. Resolved paths must stay under the entry file's directory.
+Trame loads dependencies before their users, deduplicates canonical
+paths and rejects cycles. All names share a global scope.
 
 ```sh
 t=target/release/trame
@@ -139,28 +145,27 @@ $t app build apps/cadence/main.trame .trame/cadence
 $t app build apps/cadence/main.trame .trame/cadence
 ```
 
-`modules` liste les empreintes des fichiers, les imports et les modules
-standard. Au second passage identique, la réponse indique
-`compiled: []`, les spécialisations dans `reused` et `linked: false`.
-Le cache d’objets par contenu est commun aux projets d’un même utilisateur
-sous `$XDG_CACHE_HOME/trame` ou `$HOME/.cache/trame`. Une modification
-interne à une fonction peut réutiliser les objets de ses appelants
-tout en refaisant la liaison. Conserver ce cache privé.
+`modules` lists fingerprints, imports and standard modules. On the second
+identical build, look for `compiled: []`, specializations under `reused`
+and `linked: false`. Projects share a content-addressed object cache under
+`$XDG_CACHE_HOME/trame` or `$HOME/.cache/trame`. A function-body change
+can reuse its callers' objects and still require linking. Keep this cache
+private to your account.
 
-Pour les contrats numériques, `objects` produit les objets des fonctions
-pures requises par le point d’entrée. `build` génère le module Rust
-et réutilise les déclarations vérifiées.
+For numeric contracts, `objects` emits objects for the pure functions
+needed by the entry point. `build` generates Rust and reuses previously
+checked declarations.
 
 ```sh
 target/release/trame objects examples/budget.trame frame
 target/release/trame build examples/budget.trame
 ```
 
-## 1.4 Choix CPU et GPU
+## 1.4 CPU and GPU selection
 
-Les lots traitent une fonction numérique totale à deux arguments avec
-une opération arithmétique dans l’ordre des paramètres. Les deux modes
-adaptatifs fonctionnent aussi avec une construction CPU seule.
+Batch execution accepts a total numeric function with two parameters
+and a single arithmetic operation in parameter order. Both adaptive
+modes also work on CPU-only builds.
 
 ```sh
 cargo build --locked --release --features gpu
@@ -171,82 +176,77 @@ $t profile "$f" retained 262147 adaptive-f32
 printf '%s\n' '[[12,4],[12,3]]' '[[8,2],[9,3]]' | $t stream "$f" retained adaptive
 ```
 
-Trame compare le calcul scalaire, les instructions SIMD AVX disponibles,
-le multicœur, la lecture directe des paires et leur traitement par blocs
-de 512 paires, sur un ou plusieurs fils. Le GPU entre dans la comparaison
-si la construction et le pilote le permettent. Le champ `calibration`
-indique les temps et les causes d’exclusion. Le choix repose sur la
-médiane de cinq passages après chauffe. Le temps inclut la mise en forme
-des données, les transferts éventuels et les contrôles numériques.
+Trame compares scalar code, available AVX SIMD instructions, multiple
+cores, direct reads of pairs and processing in blocks of 512 pairs on
+one or several threads. The GPU joins when the build and driver support
+it. `calibration` lists timings and exclusion reasons. Trame picks the
+best median over five warm runs, including data layout, transfers and
+numeric checks.
 
-`adaptive` exige des résultats identiques bit à bit à la référence
-`f64`. `adaptive-f32` accepte aussi le GPU dans les limites du
-[contrôle de précision](environnement.md#gpu-facultatif). Chaque lot
-est vérifié. Un échec du chemin choisi entraîne un repli scalaire.
-`profile` recalcule les temps avec des données synthétiques.
-`batch` et `stream` peuvent réutiliser le choix pour le même noyau,
-la même politique et la même taille sur la machine. `stream` accepte un
-tableau JSON par ligne. En mode `gpu`, le champ `gpu_reused` indique
-le réemploi du périphérique, du pipeline et des tampons du dernier
-noyau GPU de même taille. Vérifier le champ `error` de chaque réponse.
+`adaptive` requires bitwise agreement with the `f64` reference.
+`adaptive-f32` also accepts the GPU under the
+[precision rules](environnement.md#optional-gpu). Each batch is checked.
+If the chosen path fails, Trame falls back to scalar execution.
 
-## 1.5 Programmes à blocs
+`profile` measures again with synthetic data. `batch` and `stream` can
+reuse a choice for the same kernel, policy, size and machine. `stream`
+accepts one JSON array per line. In `gpu` mode, `gpu_reused` indicates
+reuse of the device, pipeline and buffers for the latest matching kernel
+and size. Inspect `error` on each response.
 
-Un fichier `.trame` peut contenir des [contrats numériques](langage.md)
-ou un programme à blocs. Dans un programme, définir `fn main()` sans
-arguments ni valeur de retour. L’exemple suivant associe un nom à un
-tableau de durées et calcule une médiane sans modifier la copie initiale.
+## 1.5 Block programs
+
+A `.trame` file contains either [numeric contracts](langage.md) or a
+block program. A program defines `fn main()` without arguments or a
+return value. This example labels a set of timings and computes a median
+while preserving the original values.
 
 ```sh
 mkdir -p .trame
-cat > .trame/durees.trame <<'TRAME'
+cat > .trame/timings.trame <<'TRAME'
 use "std:stats"
-struct Serie<T> { nom: Text, mesures: Array<T> }
+struct Series<T> { label: Text, samples: Array<T> }
 
-fn taille<T>(s: Serie<T>) -> Num { len(s.mesures) }
+fn size<T>(s: Series<T>) -> Num { len(s.samples) }
 
 fn main() {
     let mut xs: Array<Num> = [];
     for x in [9, 3, 5] { push(xs, x); }
-    let s = Serie { nom: "Compilation", mesures: xs };
+    let s = Series { label: "Build", samples: xs };
     xs[0] = 1;
-    check(taille(s) == 3);
+    check(size(s) == 3);
     check(median(xs) == 3);
-    print(s.nom + " = " + show(median(s.mesures)) + " ms");
+    print(s.label + " = " + show(median(s.samples)) + " ms");
 }
 TRAME
-target/release/trame app check .trame/durees.trame
-target/release/trame app run .trame/durees.trame
+target/release/trame app check .trame/timings.trame
+target/release/trame app run .trame/timings.trame
 ```
 
-Le résultat est `Compilation = 5 ms`. Les valeurs composées partagent
-leur stockage par comptage de références. Lors de l’écriture de `xs[0]`,
-la copie à l’écriture préserve le tableau déjà associé à `s`. La mémoire
-se libère avec la dernière référence.
+The output is `Build = 5 ms`. Composite values share reference-counted
+storage. Writing to `xs[0]` triggers a copy, preserving the array held by
+`s`. Storage is released with the last reference.
 
-- Les types scalaires sont `Num` (nombre fini en double précision),
-  `Bool` et `Text`. Les éléments d’un `Array<T>` ont un type commun.
-  Un tableau vide exige une annotation.
-- `let` crée une liaison immuable. `let mut` autorise la réaffectation,
-  `push` et la mise à jour par indice. Les indices entiers commencent à
-  zéro. Un indice hors limites ou un résultat non fini interrompt le calcul.
-- Les champs d’une structure se fournissent dans l’ordre déclaré. Les
-  paramètres génériques se déduisent des valeurs. Le compilateur spécialise
-  les fonctions appelées pour les types rencontrés. Une structure ne
-  peut se contenir directement par valeur. Pour un arbre, employer par
-  exemple un champ `enfants: Array<Noeud>` dans `Noeud`.
-- La dernière expression sans point-virgule donne la valeur d’un bloc.
-  `if` et `else` doivent fournir le même type. `for` parcourt les valeurs
-  du tableau initial et `while` évalue une condition booléenne.
-- `args()` donne les arguments du programme et `lines()` lit les lignes
-  sur l’entrée standard. `read` charge un fichier texte. `write` crée
-  un nouveau fichier et refuse d’écraser un fichier existant.
-  `check` vérifie une condition et `fail` arrête le programme avec un message.
+- Scalar types are `Num` (finite double precision), `Bool` and `Text`.
+  Every element of `Array<T>` has the same type. Annotate empty arrays.
+- `let` creates an immutable binding. `let mut` allows reassignment,
+  `push` and indexed updates. Integer indices start at zero. An out-of-range
+  index or nonfinite result stops execution.
+- Supply structure fields in declaration order. The compiler infers
+  generic parameters from values and specializes called functions for
+  the types it encounters. A structure cannot contain itself directly by
+  value. A tree can store `children: Array<Node>` inside `Node`.
+- A block's last expression without a semicolon supplies its value.
+  Both arms of an `if` must have the same type. `for` visits the original
+  array's values. `while` evaluates a Boolean condition.
+- `args()` returns program arguments. `lines()` reads standard input.
+  `read` loads a text file. `write` creates a file and refuses to overwrite
+  an existing one. `check` asserts a condition and `fail` stops with a message.
 
-Voir aussi [l’exemple de structures et de tableaux](../examples/collections.trame)
-et [le calcul des indicateurs de Cadence](../apps/cadence/metrics.trame).
+See [collections.trame](../examples/collections.trame) and the
+[Cadence statistics module](../apps/cadence/metrics.trame).
 
-## 1.6 Exécutables natifs
+## 1.6 Native executables
 
 ```sh
 t=target/release/trame
@@ -258,20 +258,19 @@ $t app build apps/cadence/main.trame .trame/cadence --static
 .trame/cadence --help
 ```
 
-Les deux calculs de budget renvoient `7700` et `none`. Une précondition
-non satisfaite donne `none`. Pour une application à blocs,
-`native SOURCE main SORTIE` équivaut à `app build SOURCE SORTIE`.
+The two budget calls return `7700` and `none`. The latter fails its
+precondition. For a block program, `native SOURCE main OUTPUT` is
+equivalent to `app build SOURCE OUTPUT`.
 
-Cranelift produit des objets ELF Linux x86-64. Il compile les opérations
-des fonctions numériques pures, les appels et les branchements des
-applications. Les opérations sur les valeurs des applications utilisent
-la bibliothèque d’exécution intégrée à Trame. La liaison passe par
-`gcc` et `ld`. La construction d’un programme Trame ne demande ni Clang
-ni rustc. Sans `--static`, l’exécutable dépend des bibliothèques dynamiques
-de l’hôte. Une sortie étrangère ou modifiée est refusée. Les métadonnées
-des exécutables se trouvent sous `.trame/native` dans le dossier de sortie.
+Cranelift emits x86-64 Linux ELF objects. It lowers pure numeric
+operations and application calls and branches. Application values use
+the runtime embedded in Trame. Linking uses `gcc` and `ld`. Once Trame
+is built, compiling a Trame program requires neither Clang nor rustc.
+Without `--static` the executable uses the host's dynamic libraries.
+Trame refuses to replace an unrelated or modified output. Executable
+metadata lives under `.trame/native` in the output directory.
 
-## 1.7 Édition et assistance par IA
+## 1.7 Editor and AI assistance
 
 ```sh
 t=target/release/trame
@@ -279,46 +278,44 @@ $t context apps/cadence/main.trame gain
 $t edit examples/budget.trame
 ```
 
-Dans Neovim, `:TrameContext remaining` affiche les dépendances
-et l’impact d’une modification. F6 vérifie les contrats ou contrôle
-statiquement l’application. Sur le contrat de budget, lancer
-`:TrameDebug frame 12000 4300`, puis F11 pour entrer dans l’appel
-et F5 pour finir. `:TrameProfile frame 12000 4300` mesure les étapes de
-l’interpréteur numérique. Le débogage pas à pas et ce profilage visent
-les contrats. Quitter avec `:qa`.
+In Neovim, `:TrameContext remaining` shows dependencies and the impact
+of a change. F6 verifies contracts or statically checks an application.
+For the budget contract, run `:TrameDebug frame 12000 4300`, press F11
+to step into the call and F5 to finish. `:TrameProfile frame 12000 4300`
+times the numeric interpreter's steps. Stepping and profiling apply to
+contracts. Exit with `:qa`.
 
-Pour connecter un assistant compatible MCP sur l’entrée et la sortie
-standard, configurer dans le client le chemin du binaire et celui du
-fichier à examiner. Exemple pour un client utilisant `mcpServers`.
+To connect a Model Context Protocol (MCP) client over standard input
+and output, configure the binary and the file to examine. Adapt this
+example to your checkout.
 
 ```json
 {
   "mcpServers": {
     "trame": {
-      "command": "/chemin/trame/target/release/trame",
-      "args": ["mcp", "/chemin/trame/examples/geometry.trame"]
+      "command": "/path/to/trame/target/release/trame",
+      "args": ["mcp", "/path/to/trame/examples/geometry.trame"]
     }
   }
 }
 ```
 
-| Outil MCP | Résultat |
+| MCP tool | Result |
 | --- | --- |
-| `trame_context` | Déclarations, dépendances, impact et empreinte `digest` |
-| `trame_verify` | Vérification des contrats ou compilation statique de l’application |
-| `trame_run` | Évaluation d’une fonction numérique pure |
-| `trame_propose` | Proposition vérifiée et liste des déclarations affectées |
+| `trame_context` | Declarations, dependencies, impact and a `digest` |
+| `trame_verify` | Contract verification or static application checks |
+| `trame_run` | Evaluation of a pure numeric function |
+| `trame_propose` | Checked proposal and affected declarations |
 
-Le serveur travaille sur une copie chargée au démarrage. Il reste en
-lecture seule, sans accès aux effets `env` ni exécution des entrées et
-sorties d’une application. Redémarrer le serveur après édition.
-Le client fournit le modèle éventuel et reçoit du code source. Vérifier
-sa politique de confidentialité avant de lui transmettre le projet.
+The server operates on a read-only snapshot loaded at startup.
+Environment reads and application I/O are disabled. Restart it after
+editing. The client supplies any model and receives source code. Review
+its privacy settings before sharing a project.
 
-### Générer et relire des tests avant application
+### Review generated tests
 
-Cette démonstration utilise `jq` et une copie de travail. Elle transforme
-les observations d’une fonction pure en déclarations `case`.
+This example uses `jq` and a temporary copy. It turns observed results
+of a pure function into `case` declarations.
 
 ```sh
 t=target/release/trame
@@ -332,59 +329,58 @@ jq '{generated, impacted, verified, digest}' "$d/preview.json"
 jq -r .candidate "$d/preview.json"
 ```
 
-Examiner le candidat. Une observation ancienne peut reproduire une erreur.
-Après accord, dans le même terminal, appliquer la proposition à la copie.
+Read the candidate carefully. An old observation may preserve a bug.
+Once satisfied, apply the proposal to the copy in the same terminal.
 
 ```sh
 $t apply "$f" "$d/edit.json" "$(jq -r .digest "$d/preview.json")"
 $t verify "$f"
 ```
 
-Les actions `insert` et `replace` acceptent un champ `code` contenant
-une seule déclaration du nom demandé. La proposition porte sur le fichier
-d’entrée. Les déclarations importées restent en lecture seule. Trame
-vérifie le graphe résolu et rejoue les observations numériques précédentes.
-Pour une application, il contrôle les types sans lancer le programme.
-Une base périmée, une dépendance modifiée ou une empreinte d’approbation
-différente interrompt `apply`.
+The `insert` and `replace` actions take a `code` field containing one
+declaration of the requested name. Proposals edit the entry file.
+Imported declarations remain read-only. Trame verifies the resolved
+graph and replays earlier numeric observations. For an application, it
+checks types without running the program. A stale base, a changed
+dependency or a different approval digest stops `apply`.
 
-## 1.8 Paquets et bibliothèques
+## 1.8 Packages and libraries
 
-| Import | Fonctions disponibles |
+| Import | Available functions |
 | --- | --- |
-| [`use "std:collections"`](../std/collections.trame) | `first`, `last`, `empty`, `contains_text` pour les programmes à blocs |
-| [`use "std:stats"`](../std/stats.trame) | `sum`, `mean`, `sorted`, `median` sur des tableaux de nombres |
-| [`use "std:units"`](../std/units.trame) | Contrat numérique `elapsed` pour convertir un nombre d’images et un taux en secondes |
+| [`use "std:collections"`](../std/collections.trame) | `first`, `last`, `empty` and `contains_text` in block programs |
+| [`use "std:stats"`](../std/stats.trame) | `sum`, `mean`, `sorted` and `median` on numeric arrays |
+| [`use "std:units"`](../std/units.trame) | Numeric contract `elapsed` for converting frames and a rate to seconds |
 
-Les paquets s’installent depuis un dossier local. Cet exemple crée une
-bibliothèque, la fixe dans un projet puis l’emploie avec `std:stats`.
+Packages come from local directories. This example creates a library,
+pins it in a project and uses it with `std:stats`.
 
 ```sh
 t=target/release/trame
 d=$(mktemp -d)
-$t pkg init "$d/lib" outils 1.0.0
+$t pkg init "$d/lib" helpers 1.0.0
 echo 'fn double(x: Num) -> Num { x * 2 }' > "$d/lib/lib.trame"
-mkdir "$d/projet"
-$t pkg add "$d/projet" "$d/lib"
-$t pkg list "$d/projet"
-$t pkg verify "$d/projet"
-cat > "$d/projet/main.trame" <<'TRAME'
-use "pkg:outils"
+mkdir "$d/project"
+$t pkg add "$d/project" "$d/lib"
+$t pkg list "$d/project"
+$t pkg verify "$d/project"
+cat > "$d/project/main.trame" <<'TRAME'
+use "pkg:helpers"
 use "std:stats"
 fn main() { print(double(median([3, 7, 5]))); }
 TRAME
-$t app run "$d/projet/main.trame"
+$t app run "$d/project/main.trame"
 ```
 
-Le programme affiche `10`. Versionner le verrou `trame.lock` avec
-`trame-packages/`. Chaque bibliothèque y est copiée avec ses dépendances
-résolues. Le chargeur contrôle l’empreinte à chaque import. Si le contenu
-change, augmenter la version dans `trame-package.json` puis lancer
-`$t pkg update "$d/projet" "$d/lib"`. La commande
-`$t pkg remove "$d/projet" outils` retire l’entrée du verrou.
-Le gestionnaire fonctionne hors ligne avec des versions exactes.
+The program prints `10`. Commit `trame.lock` and `trame-packages/`
+together. Each library is copied there with its resolved dependencies.
+The loader checks the fingerprint at every import. To change the
+contents, increment the version in `trame-package.json` and run
+`$t pkg update "$d/project" "$d/lib"`. The command
+`$t pkg remove "$d/project" helpers` removes the lock entry. The package
+manager works offline with exact versions.
 
-### Appeler un contrat depuis C et Rust
+### Call a contract from C and Rust
 
 ```sh
 t=target/release/trame
@@ -411,17 +407,16 @@ rustc --edition=2024 "$d/demo.rs" -L "$d/api" -o "$d/demo-rust"
 "$d/demo-rust"
 ```
 
-`export` exige un dossier de destination neuf. Les deux programmes lient
-la même archive `libtrame.a` et se terminent silencieusement en cas de
-succès. L’interface expose les fonctions numériques pures en double
-précision. Le symbole C `trame_NOM` renvoie un NaN en cas de refus et
-la fonction Rust `try_NOM` renvoie `None`.
+`export` requires a new destination directory. Both programs link the same
+`libtrame.a` archive and exit silently on success. The interface exposes
+pure double-precision numeric functions. For rejected input the C symbol
+`trame_NAME` returns NaN and the Rust function `try_NAME` returns `None`.
 
-## 2.0 Utiliser Cadence
+## 2.0 Run Cadence
 
-[Cadence](../apps/cadence/main.trame) compare deux séries de mesures et
-écrit un rapport Markdown. L’exemple fourni donne exactement 80 % de gain.
-Avec le seuil 81, Cadence produit le rapport puis termine en échec.
+[Cadence](../apps/cadence/main.trame) compares two series of measurements
+and writes a Markdown report. The sample saves exactly 80%. With a threshold
+of 81, Cadence writes the report and exits unsuccessfully.
 
 ```sh
 t=target/release/trame
@@ -434,25 +429,24 @@ $t app build apps/cadence/main.trame .trame/cadence --static
 printf '%s\n' 'cas,avant_ms,apres_ms' 'audio,100,15' | .trame/cadence - - 80
 ```
 
-La commande est `cadence [entrée.csv|-] [rapport.md|-] [gain_minimum]`.
-Le tiret désigne l’entrée ou la sortie standard. Pour un rapport persistant,
-donner un nouveau chemin de sortie. Le CSV simple contient une ligne
-par essai, sans guillemets, avec un nom, une durée initiale strictement
-positive et une durée finale positive ou nulle en millisecondes.
-Le séparateur décimal est le point. En première ligne, l’en-tête
-`cas,avant_ms,apres_ms` est facultatif.
+Run `cadence [input.csv|-] [report.md|-] [minimum_gain]`.
+A dash selects standard input or output. For a persistent report, give
+a new output path. Use one unquoted row per sample, with a case name,
+a strictly positive initial duration and a nonnegative final duration in
+milliseconds. Use a decimal point. The optional first line is the literal
+header `cas,avant_ms,apres_ms` (case, before, after). Cadence keeps the
+original French report labels.
 
-Cadence additionne les médianes de chaque cas pour chaque stratégie,
-puis calcule `100 × (1 − total_après / total_avant)`.
-Les [18 paires du protocole initial](editions-2.0.csv) donnent 87,97 %
-et les [18 paires aux niveaux d’optimisation d’Osage](editions-osage-2.0.csv)
-donnent 88,13 %. Le seuil porte sur le résultat global avant arrondi.
-Les [données de la seconde campagne](mesures-osage-2.0.jsonl) conservent
-les durées en nanosecondes et les contrôles de sélection.
+Cadence sums the case medians for each strategy and calculates
+`100 × (1 − total_after / total_before)`. The
+[initial 18 pairs](editions-2.0.csv) give 87.97%. The
+[18 pairs using Osage profiles](editions-osage-2.0.csv) give 88.13%.
+The threshold applies to the unrounded aggregate. The
+[second run's raw data](mesures-osage-2.0.jsonl) include nanosecond
+timings and selection checks.
 
-Le manifeste [trame.json](../apps/cadence/trame.json) déclare le point
-d’entrée. Pour une application, `validate --native` contrôle les types et
-la construction de l’exécutable, avec `executed: false`. Lancer ensuite
-des cas d’usage explicites comme ci-dessus. Pour les contrats numériques,
-`validate examples --native` compare aussi les appels purs observés aux
-résultats des exécutables générés.
+The [manifest](../apps/cadence/trame.json) declares the entry point.
+For an application, `validate --native` checks types and builds the
+executable with `executed: false`. Run explicit scenarios afterward.
+For numeric contracts, `validate examples --native` also compares
+observed pure calls with the generated programs' results.

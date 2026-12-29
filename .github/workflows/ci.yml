@@ -24,6 +24,11 @@ jobs:
       - run: cargo test --frozen --doc
       - run: cargo build --frozen --release
       - run: target/release/trame check examples/settings.trame
+      - name: Check selection and the deliberately broken boundary in a disposable copy
+        run: |
+          cargo fmt --manifest-path examples/parcel/Cargo.toml --all --check
+          cargo test --manifest-path examples/parcel/Cargo.toml --frozen --workspace
+          python3 scripts/parcel_demo.py
       - name: End-to-end project, replay, batch and performance measurements
         run: |
           t=target/release/trame

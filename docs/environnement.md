@@ -1,47 +1,38 @@
-# Environnement de programmation
+# Development tools
 
-Les exemples utilisent `t=target/release/trame` et
-`f=examples/geometry.trame`. `trame --help` liste les commandes et
-`cargo install --locked --path .` installe l’exécutable dans le
-répertoire Cargo de l’utilisateur. Le [guide pratique](guide-2.0.md)
-présente les applications à blocs, l’éditeur intégré, les outils MCP,
-la sélection des tests et l’utilisation de paquets.
+Run `trame --help` to list commands. Install the CLI with
+`cargo install --locked --path .` or use `target/release/trame`.
+See the [practical guide](guide-2.0.md) for applications, the integrated
+editor, MCP tools, test selection and packages.
 
-## Compilation incrémentale
+## Incremental compilation
 
-`build SOURCE ...` compile jusqu’à huit entrées numériques en parallèle,
-dans la limite des processeurs disponibles. Chaque entrée inclut ses
-imports. La sortie se trouve à côté de l’entrée, sous
-`.trame/NOM_DU_FICHIER/module.rs`. Le cache local sous
-`$XDG_CACHE_HOME/trame` ou `$HOME/.cache/trame` est privé à l’utilisateur
-et peut être supprimé. Ne pas partager ce cache avec des tiers.
-Un verrou par source sérialise les écritures. Les sorties sont remplacées
-atomiquement fichier par fichier après les vérifications.
+`build SOURCE ...` compiles up to eight numeric entry points in parallel,
+bounded by available CPUs. Each entry includes its imports. The output
+sits next to the source under `.trame/FILE_NAME/module.rs`. The disposable
+cache in `$XDG_CACHE_HOME/trame` or `$HOME/.cache/trame` is private to the
+user. A per-source lock serializes writes. Each output file is replaced
+atomically after verification.
 
-La clé d’une déclaration comprend ses jetons et les interfaces des noms
-antérieurs référencés. Les paramètres, les types, les effets et les clauses
-de contrat participent à l’interface d’une fonction. Son opération reste
-dans le corps. Quand seul ce corps change, les appels gardent leur preuve
-de typage et retrouvent la nouvelle définition par son nom. Les usages
-sont approchés lexicalement, ce qui peut provoquer des vérifications
-supplémentaires. Une révision du compilateur ou une somme de contrôle
-invalide provoque un recalcul. `check` et `compile` relisent toujours
-la source sans cache.
+A declaration's cache key includes its tokens and the interfaces of
+earlier names it references. A function's parameters, types, effects and
+contract clauses form its interface. Its operation belongs to the body.
+When only the body changes, callers retain their type checks and find
+the new definition by name. Lexical dependency discovery can cause extra
+checks. A compiler revision or invalid checksum triggers recomputation.
+`check` and `compile` always read the source without this cache.
 
-Les commandes `native` et `app build` partagent en outre des
-[objets entre projets](guide-2.0.md#13-modules-et-objets-partagés).
-Le cache distingue le code de chaque fonction ou spécialisation, la
-cible et la révision du générateur. Le compilateur vérifie l’empreinte
-de chaque objet avant réutilisation. La commande `modules SOURCE` affiche
-le graphe de fichiers.
+`native` and `app build` also [share object files across projects](guide-2.0.md#13-modules-and-shared-objects).
+The cache distinguishes function or specialization code, target and code
+generator revision. The compiler verifies the fingerprint of each object
+before reuse. `modules SOURCE` lists the file graph.
 
-## Service résident
+## Resident service
 
-Pour les contrats numériques, lancer `trame serve` avec une requête JSON
-par ligne sur l’entrée standard. Pour les tests de bibliothèques Rust,
-utiliser [`test-server`](guide-2.0.md#12-sélection-des-tests-après-édition).
-Chaque réponse rend le même `id`, la `generation` active, puis `result`
-ou `error`. Exemple de conversation complète dans un shell.
+Run `trame serve` for numeric contracts. Send one JSON request per line on
+standard input. For Rust libraries, use [the test server](guide-2.0.md#12-select-tests-after-an-edit).
+Each response carries the same `id`, the active `generation` and either
+`result` or `error`.
 
 ```sh
 target/release/trame serve <<'REQUESTS'
@@ -53,28 +44,26 @@ target/release/trame serve <<'REQUESTS'
 REQUESTS
 ```
 
-La requête 4 échoue. La requête 5 utilise toujours la génération 1.
-`update` reçoit le module entier. L’option `verify` ajoute les exemples et
-les contrôles aux bornes avant activation. Les opérations `compile`,
-`inspect` sans nom et `verify` renvoient le Rust, le module typé et le
-bilan des tests. Les arguments de `run` sont des chaînes pour conserver
-les valeurs spéciales. Le service reste local au processus et refuse la
-lecture de variables d’environnement.
+Request 4 fails. Request 5 still uses generation 1. `update` receives the
+entire module. Setting `verify` adds example and boundary checks before
+activation. `compile` returns Rust, `inspect` without a name returns the
+typed module and `verify` returns a test summary. `run` arguments are
+strings to preserve special values. The service stays local to the
+process and rejects environment reads.
 
-## Éditeur
+## Editor
 
-`trame lsp` parle le [protocole LSP](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/)
-sur les flux standard. Il accepte la synchronisation intégrale, calcule
-les positions en UTF-16 et publie le premier diagnostic de compilation.
-Il propose les symboles globaux du fichier, le survol, les définitions
-et la complétion sur un document valide. Les noms locaux et les références
-entre fichiers restent hors du champ de la navigation. Pour un point
-d’entrée enregistré, le serveur combine le texte en cours d’édition et
-les fichiers importés présents sur disque. Un diagnostic de programme à
-blocs peut être rattaché à la première ligne du document. La commande
-`trame edit apps/cadence/main.trame` ouvre cet exemple dans Neovim.
+`trame lsp` speaks the [Language Server Protocol](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/)
+over standard streams. It accepts full document synchronization, uses
+UTF-16 positions and publishes the first compiler diagnostic. On valid
+documents it provides file-level symbols, hover, definitions and
+completion. Navigation excludes local names and cross-file references.
+For a saved entry point, it combines the edited text with imports on disk.
+A block-program diagnostic may point to the first line.
 
-Exemple pour Neovim avec `trame` dans le `PATH`.
+Run `trame edit apps/cadence/main.trame` to open the integrated Neovim
+example. For a minimal Neovim configuration with `trame` on your path,
+use this snippet.
 
 ```lua
 vim.filetype.add({ extension = { trame = "trame" } })
@@ -86,26 +75,23 @@ vim.api.nvim_create_autocmd("FileType", {
 })
 ```
 
-## Graphe interactif
+## Interactive graph
 
-`report SOURCE [HISTORIQUE.jsonl]` produit du HTML autonome sur la sortie
-standard. La source peut être un contrat ou une application Trame, la
-racine d’un workspace, un graphe Cargo sauvegardé, un index Rust ou un
-instantané de `record`. Dans le cas d’imports, les lignes des déclarations
-se rapportent au texte résolu.
-Sélectionner un nom pour afficher ses dépendances directes, son impact
-transitif et, si disponibles, ses tests observés. Le filtre accepte aussi
-un chemin. L’historique de `bench` ajoute les médianes, le p95, la référence
-et les alertes. Le rapport contient les noms et déclarations du projet.
-Il exclut les arguments de commande du journal et ne charge aucune
-ressource extérieure.
+`report SOURCE [HISTORY.jsonl]` writes self-contained HTML to standard
+output. Pass a Trame contract or application, workspace root, saved Cargo
+graph, Rust index or `record` snapshot. For imports, declaration lines
+refer to the resolved text.
 
-## Calcul numérique
+Select a name to show its direct dependencies, transitive impact and
+observed tests when available. The filter also accepts a path. A `bench`
+history adds medians, p95, baselines and warnings. Reports include
+project names and declarations and exclude logged command arguments.
+They load no external resources.
 
-La voie native de Trame utilise
-[Cranelift et l’éditeur de liens du système](guide-2.0.md#16-exécutables-natifs).
-La commande Clang ci-dessous sert uniquement à essayer l’export LLVM.
-Les autres étapes fonctionnent sans elle.
+## Numeric execution
+
+Trame's native path uses [Cranelift and the system linker](guide-2.0.md#16-native-executables).
+Only the LLVM export example here requires Clang.
 
 ```sh
 t=target/release/trame
@@ -118,33 +104,30 @@ $t profile "$f" retained 262147
 echo '[[12,4],[12,3]]' | $t batch "$f" retained auto
 ```
 
-Le compilateur produit une représentation typée consultable par `inspect`.
-L’interpréteur itératif et le générateur [LLVM](https://llvm.org/docs/LangRef.html)
-utilisent les mêmes opérations. La sortie LLVM exporte les fonctions
-pures sous le nom `trame_NOM`, en `double`. Elle retourne un NaN si
-une entrée ou une précondition échoue. Tous les domaines Trame excluent
-les NaN. Le Rust généré reste la voie qui expose les types nominaux,
-les structures, les énumérations et les lectures d’environnement.
+`inspect` exposes the typed representation. The iterative interpreter and
+the [LLVM](https://llvm.org/docs/LangRef.html) generator use the same
+operations. LLVM output exports pure functions as `trame_NAME` using
+`double`. Rejected inputs and failed preconditions return NaN. All Trame
+domains exclude NaNs. Generated Rust exposes nominal types, structures,
+enumerations and environment reads.
 
-Les lots acceptent une fonction totale de deux paramètres, avec un unique
-opérateur arithmétique dans l’ordre des arguments. `batch` lit un tableau
-JSON de paires et conserve l’ordre. Les modes CPU classiques travaillent
-en colonnes `f64`. Le mode `parallel` découpe les sorties en tranches disjointes.
-Le mode `avx` exige x86-64 et la détection d’AVX à l’exécution.
-`auto` mesure neuf répétitions après chauffe, alterne les variantes
-et exige l’identité bit à bit avec la référence Rust avant de choisir la
-meilleure médiane. Le profilage inclut les créations de threads et exclut
-la lecture, la conversion des tableaux et le contrôle des résultats.
-Utiliser directement le mode retenu pour les lots suivants afin
-d’éviter une nouvelle calibration.
+Batches accept a total function of two parameters with one arithmetic
+operator in argument order. `batch` reads a JSON array of pairs and
+preserves order. The original CPU modes use `f64` columns. `parallel`
+splits output into disjoint slices. `avx` requires x86-64 and runtime
+AVX support.
 
-Avec `adaptive` ou `adaptive-f32`, la comparaison inclut également
-le traitement direct des paires et la conversion par blocs de 512 paires,
-sur un ou plusieurs fils. La préparation des tableaux et le contrôle
-des résultats entrent alors dans les mesures. Le choix reste disponible
-dans le cache. Un appel à `profile` le renouvelle.
+`auto` alternates variants over nine timed repetitions after warm-up.
+Only paths matching the Rust reference bit for bit can win on median
+time. This profiling includes thread creation and excludes reading,
+array conversion and result checks. Reuse the chosen mode explicitly
+to avoid recalibration.
 
-### GPU facultatif
+`adaptive` and `adaptive-f32` also compare direct processing and conversion
+in blocks of 512 pairs, on one or several threads. Timing includes array
+preparation and result checks. The choice is cached. `profile` refreshes it.
+
+### Optional GPU
 
 ```sh
 cargo build --locked --release --features gpu
@@ -154,19 +137,20 @@ printf '%s\n' '[[12,4],[12,3]]' '[[8,2],[9,3]]' |
   target/release/trame stream examples/geometry.trame retained gpu
 ```
 
-Le backend Vulkan via wgpu exécute le même [WGSL](https://www.w3.org/TR/WGSL/)
-que `emit`. Le tampon d’entrée est un tableau de paires `vec2<f32>` au
-groupe 0, liaison 0. Les résultats occupent la liaison 1. L’hôte doit
-valider les domaines. Le [guide](guide-2.0.md#14-choix-cpu-et-gpu)
-détaille les politiques adaptatives qui intègrent le GPU. Le mode historique `auto` se limite au CPU.
+The wgpu Vulkan backend runs the [WGSL](https://www.w3.org/TR/WGSL/)
+produced by `emit`. The input buffer holds `vec2<f32>` pairs at group 0,
+binding 0. Output uses binding 1. The host must check input domains.
+See [adaptive policies](guide-2.0.md#14-cpu-and-gpu-selection) for GPU
+eligibility. The original `auto` mode is CPU-only.
 
-La voie GPU refuse les débordements, les valeurs sous-normales, les
-conversions en zéro d’entrées non nulles et les sorties hors contrat. Chaque ligne est comparée à sa référence originale en
-`f64`. Le seuil relatif est de huit fois `f32::EPSILON`, avec égalité
-numérique exigée si la référence vaut zéro. Une soustraction avec forte
-annulation peut ainsi échouer. En mode `gpu`, le temps rapporté couvre l’envoi, l’exécution
-et la relecture. Il exclut la préparation du pipeline et la comparaison.
-Le type d’adaptateur est indiqué pour distinguer un GPU du rendu logiciel.
-Avec `stream`, les deux lots de même taille ci-dessus utilisent le même
-pipeline et les mêmes tampons. Le second rapport indique
-`"gpu_reused": true` et des valeurs recalculées sur les nouvelles paires.
+The GPU path rejects overflow, subnormals, conversions of nonzero inputs
+to zero and outputs outside the contract. Each row is compared with its
+original `f64` reference. The relative tolerance is eight times
+`f32::EPSILON`. A zero reference requires numerical equality. Subtraction
+with severe cancellation can therefore fail.
+
+In `gpu` mode, timing covers upload, execution and readback. Pipeline
+setup and comparison are excluded. Check the adapter type to distinguish
+hardware from software rendering. The two equal-sized `stream` batches
+above share the pipeline and buffers. The second reports
+`"gpu_reused": true` and recomputes results on the new pairs.
